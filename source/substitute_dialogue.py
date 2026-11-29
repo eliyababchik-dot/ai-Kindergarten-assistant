@@ -8,8 +8,11 @@ clients, and token tracking) are encapsulated behind this boundary, and all
 provider or transport failures are translated into domain exceptions.
 """
 
+import os as _os
+
 try:
     from source import dialogue_agent as _dialogue_agent
+    from source import special_classifier as _special_classifier
     from source.exceptions import (
         DialogueAuthenticationError,
         DialogueConnectionError,
@@ -25,6 +28,7 @@ try:
     )
 except (ImportError, ModuleNotFoundError):  # pragma: no cover
     import dialogue_agent as _dialogue_agent  # type: ignore
+    import special_classifier as _special_classifier  # type: ignore
     from exceptions import (  # type: ignore
         DialogueAuthenticationError,
         DialogueConnectionError,
@@ -141,6 +145,7 @@ def classify_substitute_reply(
     reply_text: str,
     *,
     stub_mode: bool = False,
+    use_special_classifier: bool = False,
 ) -> ExtractedConstraints:
     """Classify a substitute's reply and extract scheduling constraints.
 
@@ -149,6 +154,9 @@ def classify_substitute_reply(
         reply_text: The substitute's WhatsApp reply text.
         stub_mode: When True, returns deterministic stub constraints without
             calling an external LLM server.
+        use_special_classifier: When True (or when ``USE_HF_PRECLASSIFIER=true``
+            is set in the environment), tries the fast special-purpose NLI
+            pre-classifier before falling back to the general-purpose LLM.
 
     Returns:
         An ExtractedConstraints instance with availability status and constraints.
@@ -157,6 +165,19 @@ def classify_substitute_reply(
         DialogueServiceError: If classification fails or returns invalid output.
     """
     try:
+        env_enabled = _os.getenv("USE_HF_PRECLASSIFIER", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+        if (use_special_classifier or env_enabled) and not stub_mode:
+            fast_result = _special_classifier.SpecialPurposeReplyClassifier().try_fast_classify(
+                reply_text
+            )
+            if isinstance(fast_result, ExtractedConstraints):
+                return fast_result
+
         agent = _dialogue_agent.DialogueAgent(stub_mode=stub_mode)
         constraints = agent.process_reply(
             context=shift,
