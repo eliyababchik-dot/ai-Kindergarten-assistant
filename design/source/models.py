@@ -8,7 +8,14 @@ statuses for assignment closure, and dynamic constraint models for re-ranking).
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
+
+try:
+    from typing import Literal
+except ImportError:
+    from typing_extensions import Literal
+
+from pydantic import BaseModel, Field
 
 
 @dataclass
@@ -158,6 +165,30 @@ class DialogueContext:
     candidate_phone: str = ""
     chat_history: List[Dict[str, str]] = field(default_factory=list)
 
+    @property
+    def history(self) -> List[Dict[str, str]]:
+        """Alias for chat_history to support multi-turn history access."""
+        return self.chat_history
+
+    @history.setter
+    def history(self, val: List[Dict[str, str]]) -> None:
+        self.chat_history = val
+
+
+class ReplyExtractionSchema(BaseModel):
+    """Pydantic schema for structured constraint extraction from candidate WhatsApp replies."""
+
+    status: Literal["CONFIRMED", "DECLINED", "CONDITIONAL"] = Field(
+        ..., description="Classification of the candidate's shift availability"
+    )
+    arrival_time: Optional[str] = Field(
+        default=None,
+        description="Arrival time in HH:MM format if arriving late or partially, otherwise null",
+    )
+    notes: str = Field(
+        ..., description="Concise Hebrew summary of the candidate's reply in up to 10 words"
+    )
+
 
 @dataclass
 class ExtractedConstraints:
@@ -167,8 +198,13 @@ class ExtractedConstraints:
         willingness: Confirmation status ('CONFIRMED', 'DECLINED', 'CONDITIONAL').
         arrival_time: Explicit arrival time if candidate stated a constraint (e.g. '08:30'), or None.
         notes: Summary commentary or explanation from the dialogue.
+        confidence: Linear confidence score (0.0 to 1.0) of the classification status, or None.
+        top_alternatives: Optional list of (token, probability) alternative choices from logprobs.
     """
 
     willingness: str = "CONFIRMED"
     arrival_time: Optional[str] = None
     notes: str = "Stub confirmation"
+    confidence: Optional[float] = None
+    top_alternatives: Optional[List[Tuple[str, float]]] = None
+
