@@ -748,6 +748,297 @@ def continue_conversation(
     return _clean_model_output(response.choices[0].message.content)
 
 
+def generate_tool_aware_reply(
+    context: DialogueContext,
+    candidate_reply: str,
+    stub_mode: bool = False,
+    model: Optional[str] = None,
+    usage_out: Optional[Dict[str, int]] = None,
+    max_iterations: int = 5,
+) -> str:
+    """Run a bounded multi-step tool-calling loop to answer questions or enforce shift policies."""
+    from source.special_classifier import is_unambiguous_confirmation
+    from source.tools import TOOL_SCHEMAS, execute_tool_call
+
+    if stub_mode:
+        if usage_out is not None:
+            usage_out.update({
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "cached_tokens": 0,
+                "total_tokens": 0,
+            })
+        return "תודה על פנייתך! נשמח לעדכן אותך בהקדם לגבי פרטי המשמרת."
+
+    target_model = _resolve_outreach_model(model)
+    client = _get_llm_client()
+
+    system_prompt = (
+        "אתה עוזר שיבוץ אוטונומי לגני ילדים המנהל שיחת וואטסאפ עם סייעת מחליפה.\n"
+        f"פרטי ההקשר: מועמדת={context.candidate_name}, גן={context.garden_name}, "
+        f"תאריך={context.shift_date}, שעות={context.shift_hours}.\n"
+        "כללי עבודה מחייבים:\n"
+        "1. לשאלות על פרטי הגן (כתובת, חניה, צוות, שכר, הערות) — קרא לכלי get_garden_info.\n"
+        "2. אם המידע אינו מופיע בנתוני הגן — אל תמציא תשובה, והעבר לרכזת בעזרת escalate_question_to_coordinator.\n"
+        "3. לבדיקת זכאות שיבוץ או שעת הגעה מאוחרת — חובה לקרוא לכלי check_shift_eligibility.\n"
+        "4. אל תשבץ סייעת ללא אישור הגעה מפורש וחד-משמעי מצידה.\n"
+        "5. ענה בעברית טבעית, אדיבה וקצרה."
+    )
+
+    messages: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+    history = getattr(context, "chat_history", None) or []
+    for turn in history:
+        role = turn.get("role", "user")
+        if role == "agent":
+            role = "assistant"
+        content = turn.get("content") if "content" in turn else turn.get("text", "")
+        if role in {"user", "assistant"} and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": candidate_reply})
+
+    agg_prompt = 0
+    agg_completion = 0
+    agg_cached = 0
+
+    for _ in range(max_iterations):
+        response = client.chat.completions.create(
+            model=target_model,
+            messages=messages,
+            tools=TOOL_SCHEMAS,
+        )
+        step_usage = _extract_token_usage(response)
+        agg_prompt += step_usage.get("prompt_tokens", 0)
+        agg_completion += step_usage.get("completion_tokens", 0)
+        agg_cached += step_usage.get("cached_tokens", 0)
+
+        msg = response.choices[0].message
+        tool_calls = getattr(msg, "tool_calls", None)
+        if not tool_calls:
+            if usage_out is not None:
+                usage_out.update({
+                    "prompt_tokens": agg_prompt,
+                    "completion_tokens": agg_completion,
+                    "cached_tokens": agg_cached,
+                    "total_tokens": agg_prompt + agg_completion,
+                })
+            return _clean_model_output(getattr(msg, "content", "") or "")
+
+        messages.append(msg)
+        for tc in tool_calls:
+            fn_name = tc.function.name
+            fn_args = tc.function.arguments or "{}"
+
+            if fn_name == "assign_substitute_to_shift":
+                try:
+                    parsed_args = json.loads(fn_args) if isinstance(fn_args, str) else {}
+                except Exception:
+                    parsed_args = {}
+                has_arr = bool(parsed_args.get("arrival_time"))
+                hesitation = any(
+                    h in (candidate_reply or "")
+                    for h in ("?", "לא יודע", "לא בטוח", "אולי", "אבדוק")
+                )
+                if hesitation or (not has_arr and not is_unambiguous_confirmation(candidate_reply)):
+                    tool_result = (
+                        "Error: Positive confirmation gate blocked assignment — "
+                        "candidate has not provided an unambiguous confirmation."
+                    )
+                else:
+                    tool_result = execute_tool_call(fn_name, fn_args)
+            else:
+                tool_result = execute_tool_call(fn_name, fn_args)
+
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc.id,
+                "content": tool_result,
+            })
+
+    if usage_out is not None:
+        usage_out.update({
+            "prompt_tokens": agg_prompt,
+            "completion_tokens": agg_completion,
+            "cached_tokens": agg_cached,
+            "total_tokens": agg_prompt + agg_completion,
+        })
+    return "תודה על פנייתך! העברתי את הפרטים לבדיקת הרכזת ונחזור אלייך בהקדם."
+
+
+def classify_reply_with_tools(
+    context: DialogueContext,
+    candidate_reply: str,
+    stub_mode: bool = False,
+    model: Optional[str] = None,
+    usage_out: Optional[Dict[str, int]] = None,
+) -> ExtractedConstraints:
+    """Classify candidate reply using single-tool forced function calling."""
+    from source.special_classifier import is_unambiguous_confirmation
+    from source.tools import INTENT_CLASSIFICATION_TOOLS
+
+    clean = (candidate_reply or "").strip()
+    norm = re.sub(r"[\.!,?\s]+$", "", clean)
+
+    if stub_mode:
+        if usage_out is not None:
+            usage_out.update({
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "cached_tokens": 0,
+                "total_tokens": 0,
+            })
+        if norm in {"לא", "ממש לא", "לא תודה", "לא, תודה", "אי אפשר"} or any(
+            w in clean for w in ("לא יכולה", "לא אוכל", "תפוסה", "חולה", "לא אגיע", "לא מגיעה")
+        ):
+            return ExtractedConstraints(
+                willingness="DECLINED",
+                arrival_time=None,
+                notes="סירוב למשמרת (סימולציה)",
+            )
+        m_time = re.search(r"(?:^|[^\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)", clean)
+        if m_time and "?" not in clean:
+            return _enforce_deterministic_constraints(
+                ExtractedConstraints(
+                    willingness="CONDITIONAL",
+                    arrival_time=f"{int(m_time.group(1)):02d}:{m_time.group(2)}",
+                    notes="התניית הגעה (סימולציה)",
+                )
+            )
+        if is_unambiguous_confirmation(clean):
+            return ExtractedConstraints(
+                willingness="CONFIRMED",
+                arrival_time=None,
+                notes="אישור הגעה חד-משמעי (סימולציה)",
+            )
+        return ExtractedConstraints(
+            willingness="PENDING",
+            arrival_time=None,
+            notes="לא התקבל אישור חד-משמעי — ממתין לסגירה סופית",
+        )
+
+    target_model = _resolve_classifier_model(model)
+    client = _get_llm_client()
+
+    system_prompt = (
+        "Classify the substitute teacher's WhatsApp reply by calling the single most appropriate intent tool."
+    )
+    messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    history = getattr(context, "chat_history", None) or []
+    for turn in history:
+        role = turn.get("role", "user")
+        if role == "agent":
+            role = "assistant"
+        content = turn.get("content") if "content" in turn else turn.get("text", "")
+        if role in {"user", "assistant"} and content:
+            messages.append({"role": role, "content": content})
+
+    user_payload = json.dumps(
+        {
+            "candidate_name": context.candidate_name,
+            "garden_name": context.garden_name,
+            "shift_date": context.shift_date,
+            "shift_hours": context.shift_hours,
+            "candidate_reply": candidate_reply,
+        },
+        ensure_ascii=False,
+    )
+    messages.append({"role": "user", "content": user_payload})
+
+    base_kwargs: Dict[str, Any] = {
+        "model": target_model,
+        "messages": messages,
+        "tools": INTENT_CLASSIFICATION_TOOLS,
+        "tool_choice": "required",
+        "parallel_tool_calls": False,
+    }
+    try:
+        response = client.chat.completions.create(
+            **base_kwargs,
+            reasoning_effort="low",
+        )
+    except TypeError:
+        response = client.chat.completions.create(**base_kwargs)
+    except Exception as exc:
+        if "reasoning_effort" in str(exc) or getattr(exc, "status_code", None) == 400:
+            response = client.chat.completions.create(**base_kwargs)
+        else:
+            raise
+
+    if usage_out is not None:
+        usage_out.update(_extract_token_usage(response))
+
+    tool_calls = getattr(response.choices[0].message, "tool_calls", None) or []
+    if not tool_calls:
+        return ExtractedConstraints(
+            willingness="PENDING",
+            arrival_time=None,
+            notes="לא זוהה כלי סיווג — ממתין לבדיקה",
+        )
+
+    tc = tool_calls[0]
+    fn_name = tc.function.name
+    try:
+        args = json.loads(tc.function.arguments or "{}")
+    except Exception:
+        args = {}
+
+    if fn_name == "intent_confirm_shift":
+        raw = ExtractedConstraints(
+            willingness="CONFIRMED",
+            arrival_time=None,
+            notes=args.get("notes") or "אישור הגעה בזמן",
+        )
+    elif fn_name == "intent_conditional_arrival":
+        raw = ExtractedConstraints(
+            willingness="CONDITIONAL",
+            arrival_time=args.get("arrival_time"),
+            notes=args.get("notes") or "התניית שעת הגעה",
+        )
+    elif fn_name == "intent_decline_shift":
+        raw = ExtractedConstraints(
+            willingness="DECLINED",
+            arrival_time=None,
+            notes=args.get("reason") or "סירוב למשמרת",
+        )
+    elif fn_name == "intent_ask_question":
+        raw = ExtractedConstraints(
+            willingness="PENDING",
+            arrival_time=None,
+            notes=args.get("question_text") or "שאלה מהסייעת",
+        )
+    else:
+        raw = ExtractedConstraints(
+            willingness="PENDING",
+            arrival_time=None,
+            notes=args.get("notes") or "ממתין לאישור סופי",
+        )
+
+    enforced = _enforce_deterministic_constraints(raw)
+
+    # Safety gates: standalone short refusal & false-positive confirmation guard
+    if norm in {"לא", "ממש לא", "לא תודה", "לא, תודה", "אי אפשר"}:
+        return ExtractedConstraints(
+            willingness="DECLINED",
+            arrival_time=None,
+            notes="סירוב מפורש של הסייעת",
+        )
+    if enforced.willingness == "CONFIRMED":
+        m_att = re.search(r"(?:^|[^\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)", clean)
+        if m_att and "?" not in clean:
+            return ExtractedConstraints(
+                willingness="CONDITIONAL",
+                arrival_time=f"{int(m_att.group(1)):02d}:{m_att.group(2)}",
+                notes=enforced.notes,
+            )
+        if not is_unambiguous_confirmation(clean):
+            return ExtractedConstraints(
+                willingness="PENDING",
+                arrival_time=None,
+                notes="לא התקבל אישור חד-משמעי — ממתין לסגירה סופית",
+            )
+
+    return enforced
+
+
 class DialogueAgent:
     """Agent interface for managing conversations with substitutes and monitoring LLM token economics."""
 
@@ -756,10 +1047,12 @@ class DialogueAgent:
         stub_mode: bool = False,
         outreach_model: Optional[str] = None,
         classifier_model: Optional[str] = None,
+        use_tool_classification: bool = False,
     ) -> None:
         self.stub_mode = stub_mode
         self.outreach_model = outreach_model
         self.classifier_model = classifier_model
+        self.use_tool_classification = use_tool_classification
         self.total_prompt_tokens: int = 0
         self.total_completion_tokens: int = 0
         self.total_cached_tokens: int = 0
@@ -790,11 +1083,7 @@ class DialogueAgent:
         output_price_per_1m: float = 0.60,
         cached_input_price_per_1m: float = 0.075,
     ) -> float:
-        """Compute estimated API cost in USD based on tracked token usage.
-
-        Accounts for non-cached prompt tokens, cached prompt tokens (discounted),
-        and completion tokens according to per-million-tokens pricing.
-        """
+        """Compute estimated API cost in USD based on tracked token usage."""
         non_cached_prompt_tokens = max(0, self.total_prompt_tokens - self.total_cached_tokens)
         cost = (
             (non_cached_prompt_tokens / 1_000_000.0) * input_price_per_1m
@@ -828,8 +1117,25 @@ class DialogueAgent:
         self, context: DialogueContext, candidate_reply: str
     ) -> ExtractedConstraints:
         """Process candidate reply, extract constraints, and track usage."""
+        if self.use_tool_classification:
+            return self.process_reply_with_tools(context, candidate_reply)
         call_usage: Dict[str, int] = {}
         constraints = confirm_arrival_dialogue(
+            context=context,
+            candidate_reply=candidate_reply,
+            stub_mode=self.stub_mode,
+            model=self.classifier_model,
+            usage_out=call_usage,
+        )
+        self._record_call_usage(call_usage)
+        return constraints
+
+    def process_reply_with_tools(
+        self, context: DialogueContext, candidate_reply: str
+    ) -> ExtractedConstraints:
+        """Classify candidate reply via single-tool calling and track usage."""
+        call_usage: Dict[str, int] = {}
+        constraints = classify_reply_with_tools(
             context=context,
             candidate_reply=candidate_reply,
             stub_mode=self.stub_mode,
@@ -850,6 +1156,25 @@ class DialogueAgent:
             stub_mode=self.stub_mode,
             model=self.outreach_model,
             usage_out=call_usage,
+        )
+        self._record_call_usage(call_usage)
+        return reply
+
+    def generate_tool_aware_reply(
+        self,
+        context: DialogueContext,
+        candidate_reply: str,
+        max_iterations: int = 5,
+    ) -> str:
+        """Execute bounded tool-calling loop and track aggregated token usage."""
+        call_usage: Dict[str, int] = {}
+        reply = generate_tool_aware_reply(
+            context=context,
+            candidate_reply=candidate_reply,
+            stub_mode=self.stub_mode,
+            model=self.outreach_model,
+            usage_out=call_usage,
+            max_iterations=max_iterations,
         )
         self._record_call_usage(call_usage)
         return reply

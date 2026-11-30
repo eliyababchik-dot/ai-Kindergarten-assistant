@@ -198,7 +198,7 @@ class DialogueContext:
 class ReplyExtractionSchema(BaseModel):
     """Pydantic schema for structured constraint extraction from candidate WhatsApp replies."""
 
-    status: Literal["CONFIRMED", "DECLINED", "CONDITIONAL"] = Field(
+    status: Literal["CONFIRMED", "DECLINED", "CONDITIONAL", "PENDING"] = Field(
         ..., description="Classification of the candidate's shift availability"
     )
     arrival_time: Optional[str] = Field(
@@ -215,7 +215,7 @@ class ExtractedConstraints:
     """Structured availability status and constraints extracted from dialogue.
 
     Attributes:
-        willingness: Confirmation status ('CONFIRMED', 'DECLINED', 'CONDITIONAL').
+        willingness: Confirmation status ('CONFIRMED', 'DECLINED', 'CONDITIONAL', 'PENDING').
         arrival_time: Explicit arrival time if candidate stated a constraint (e.g. '08:30'), or None.
         notes: Summary commentary or explanation from the dialogue.
         confidence: Linear confidence score (0.0 to 1.0) of the classification status, or None.

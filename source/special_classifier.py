@@ -46,10 +46,13 @@ _TIME_OR_DIGIT_PATTERN = re.compile(r"[:0-9]")
 
 
 def _has_hybrid_safety_trigger(reply_text: str) -> bool:
-    """Return True if reply contains times/digits or conditional Hebrew markers."""
-    if _TIME_OR_DIGIT_PATTERN.search(reply_text):
+    """Return True unless reply contains an explicit arrival/decline stem without questions or conditions."""
+    if "?" in reply_text or _TIME_OR_DIGIT_PATTERN.search(reply_text):
         return True
-    return any(marker in reply_text for marker in _CONDITIONAL_HEBREW_MARKERS)
+    if any(marker in reply_text for marker in _CONDITIONAL_HEBREW_MARKERS):
+        return True
+    explicit_stems = ("מאשר", "מגיע", "אגיע", "יכול", "אוכל", "פנוי", "בטח", "בשמחה", "מסרב", "תפוס", "חולה", "לצערי לא")
+    return not any(stem in reply_text for stem in explicit_stems)
 
 
 def _extract_top_label_and_score(raw_result: Any) -> Optional[Tuple[str, float]]:
@@ -186,3 +189,55 @@ __all__ = [
     "DEFAULT_HF_CLASSIFIER_MODEL",
     "SpecialPurposeReplyClassifier",
 ]
+
+
+
+def is_unambiguous_confirmation(reply_text: str, awaiting_coordinator: bool = False) -> bool:
+    """Return True ONLY if reply is an explicit, unambiguous commitment with zero doubt/negation/questions."""
+    clean = (reply_text or "").strip()
+    if not clean or "?" in clean:
+        return False
+    if re.search(r"(?:^|[^\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)", clean):
+        return False
+
+    # Block negation (allowing "אין בעיה")
+    if re.search(r"(?:^|[\s,!\.\-\u05d5])\u05dc\u05d0(?:$|[\s,!\.\-])", clean):
+        return False
+    without_no_problem = clean.replace("\u05d0\u05d9\u05df \u05d1\u05e2\u05d9\u05d4", "")
+    if re.search(r"(?:^|[\s,!\.\-\u05d5])\u05d0\u05d9\u05df(?:$|[\s,!\.\-])", without_no_problem):
+        return False
+
+    # Block any uncertainty, condition, hesitation, or inquiry markers
+    doubt_markers = (
+        "\u05d0\u05d5\u05dc\u05d9", "\u05d0\u05d1\u05d3\u05d5\u05e7", "\u05dc\u05d1\u05d3\u05d5\u05e7",
+        "\u05ea\u05dc\u05d5\u05d9", "\u05e0\u05e8\u05d0\u05d4 \u05dc\u05d9", "\u05d0\u05e0\u05e1\u05d4",
+        "\u05de\u05e0\u05e1\u05d4", "\u05de\u05e7\u05d5\u05d5\u05d4", "\u05d7\u05d5\u05e9\u05d1\u05ea",
+        "\u05d7\u05d5\u05e9\u05d1", "\u05d0\u05d1\u05dc", "\u05e8\u05e7 \u05d0\u05dd",
+        "\u05d1\u05ea\u05e0\u05d0\u05d9", "\u05dc\u05d3\u05e2\u05ea", "\u05dc\u05e9\u05d0\u05d5\u05dc",
+        "\u05dc\u05d1\u05e8\u05e8", "\u05d4\u05d0\u05dd", "\u05de\u05ea\u05d9",
+        "\u05d0\u05d9\u05e4\u05d4", "\u05db\u05de\u05d4", "\u05dc\u05de\u05d4",
+        "\u05d0\u05d9\u05da", "\u05d0\u05e4\u05e9\u05e8", "\u05d9\u05db\u05d5\u05dc \u05dc\u05d4\u05d9\u05d5\u05ea",
+        "\u05db\u05e8\u05d2\u05e2", "\u05e2\u05d3\u05d9\u05d9\u05df", "\u05d1\u05d4\u05de\u05e9\u05da",
+        "\u05d0\u05e2\u05d3\u05db\u05df", "\u05d0\u05dd", "\u05d1\u05d8\u05d5\u05d7",
+        "\u05d9\u05d5\u05d3\u05e2",
+    )
+    if any(marker in clean for marker in doubt_markers):
+        return False
+
+    # Explicit commitment verbs (including standalone "יכולה" / "יכול" when zero doubt/negation exists)
+    explicit_commitment = re.search(
+        r"(?:^|[\s,!\.\-])(?:\u05d0\u05e0\u05d9\s+)?\u05e9?(\u05de\u05d2\u05d9\u05e2\u05d4|\u05de\u05d2\u05d9\u05e2|\u05d0\u05d2\u05d9\u05e2|\u05de\u05d0\u05e9\u05e8\u05ea|\u05de\u05d0\u05e9\u05e8|\u05d0\u05d1\u05d5\u05d0|\u05e4\u05e0\u05d5\u05d9\u05d4|\u05e4\u05e0\u05d5\u05d9|\u05de\u05d5\u05db\u05e0\u05d4|\u05de\u05d5\u05db\u05df|\u05de\u05e1\u05db\u05d9\u05de\u05d4|\u05de\u05e1\u05db\u05d9\u05dd|\u05dc\u05d5\u05e7\u05d7\u05ea|\u05dc\u05d5\u05e7\u05d7|\u05d9\u05db\u05d5\u05dc\u05d4|\u05d9\u05db\u05d5\u05dc)(?:$|[\s,!\.\-])",
+        clean,
+    )
+    if explicit_commitment:
+        return True
+
+    if awaiting_coordinator:
+        return False
+
+    # Short standalone affirmative replies ("כן", "בטח", "בוודאי", "בשמחה", "סגור", "מתאים", etc.)
+    standalone_yes = re.match(
+        r"^(\u05db\u05df|\u05d1\u05d8\u05d7|\u05d1\u05d5\u05d5\u05d3\u05d0\u05d9|\u05d1\u05e9\u05de\u05d7\u05d4|\u05e1\u05d2\u05d5\u05e8|\u05de\u05ea\u05d0\u05d9\u05dd|\u05d1\u05e8\u05d5\u05e8|\u05d1\u05db\u05d9\u05e3|\u05d1\u05e1\u05d3\u05e8 \u05d2\u05de\u05d5\u05e8)(?:\s+(?:\u05d0\u05e0\u05d9\s+)?(?:\u05de\u05d2\u05d9\u05e2\u05d4|\u05de\u05d2\u05d9\u05e2|\u05d0\u05d2\u05d9\u05e2|\u05de\u05d0\u05e9\u05e8\u05ea|\u05de\u05d0\u05e9\u05e8|\u05d0\u05d1\u05d5\u05d0|\u05e4\u05e0\u05d5\u05d9\u05d4|\u05e4\u05e0\u05d5\u05d9|\u05d1\u05e9\u05de\u05d7\u05d4|\u05d1\u05d8\u05d7|\u05d1\u05d5\u05d5\u05d3\u05d0\u05d9|\u05e1\u05d2\u05d5\u05e8|\u05de\u05ea\u05d0\u05d9\u05dd|\u05ea\u05d5\u05d3\u05d4|\u05e8\u05d1\u05d4))?[!\.\s]*$",
+        clean,
+    )
+    return bool(standalone_yes)
