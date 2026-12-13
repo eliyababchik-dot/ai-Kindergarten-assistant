@@ -1,4 +1,4 @@
-"""Structured live data store for kindergartens, shifts, and coordinator escalations.
+"""Structured live data store for kindergartens, substitutes, shifts, and coordinator escalations.
 
 Provides an in-memory and optional JSON-backed store used by deterministic
 application-layer tools (Module 4 - Part A) before wiring them to the LLM API.
@@ -21,6 +21,87 @@ GARDEN_ALIASES: Dict[str, str] = {
     "gan alon": "גן אלון",
     "גן אלון": "גן אלון",
 }
+
+
+DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
+    {
+        "substitute_id": 1,
+        "first_name": "חן",
+        "last_name": "כהן",
+        "full_name": "חן כהן",
+        "city": "ירושלים",
+        "neighborhood": "רחביה",
+        "experience_years": 5,
+        "certifications": ["עזרה ראשונה", "חינוך מיוחד"],
+        "phone_number": "050-1111111",
+    },
+    {
+        "substitute_id": 2,
+        "first_name": "מיכל",
+        "last_name": "לוי",
+        "full_name": "מיכל לוי",
+        "city": "ירושלים",
+        "neighborhood": "תלפיות",
+        "experience_years": 4,
+        "certifications": ["עזרה ראשונה"],
+        "phone_number": "050-2222222",
+    },
+    {
+        "substitute_id": 3,
+        "first_name": "שרה",
+        "last_name": "לוי",
+        "full_name": "שרה לוי",
+        "city": "ירושלים",
+        "neighborhood": "בית הכרם",
+        "experience_years": 3,
+        "certifications": ["עזרה ראשונה"],
+        "phone_number": "050-3333333",
+    },
+    {
+        "substitute_id": 4,
+        "first_name": "רחל",
+        "last_name": "כהן",
+        "full_name": "רחל כהן",
+        "city": "ירושלים",
+        "neighborhood": "קטמון",
+        "experience_years": 6,
+        "certifications": ["עזרה ראשונה", "גיל הרך"],
+        "phone_number": "050-4444444",
+    },
+    {
+        "substitute_id": 5,
+        "first_name": "נועה",
+        "last_name": "ישראלי",
+        "full_name": "נועה ישראלי",
+        "city": "ירושלים",
+        "neighborhood": "בקעה",
+        "experience_years": 2,
+        "certifications": [],
+        "phone_number": "050-5555555",
+    },
+    {
+        "substitute_id": 6,
+        "first_name": "מאיה",
+        "last_name": "אברהם",
+        "full_name": "מאיה אברהם",
+        "city": "ירושלים",
+        "neighborhood": "גילה",
+        "experience_years": 4,
+        "certifications": ["עזרה ראשונה"],
+        "phone_number": "050-6666666",
+    },
+    {
+        "substitute_id": 7,
+        "first_name": "יעל",
+        "last_name": "גולן",
+        "full_name": "יעל גולן",
+        "city": "ירושלים",
+        "neighborhood": "רמות",
+        "experience_years": 7,
+        "certifications": ["עזרה ראשונה", "חינוך מיוחד"],
+        "phone_number": "050-7777777",
+    },
+]
 
 
 DEFAULT_KINDERGARTENS: Dict[str, Dict[str, Any]] = {
@@ -101,19 +182,12 @@ DEFAULT_SHIFTS: List[Dict[str, Any]] = [
 
 
 class LiveDataStore:
-    """In-memory and optional JSON-backed store for kindergartens, shifts, and escalations."""
+    """In-memory and optional JSON-backed store for kindergartens, substitutes, shifts, and escalations."""
 
     def __init__(self, json_path: Optional[str] = None, auto_load: bool = True) -> None:
-        """Initialize the data store with default records or from a JSON file.
-
-        Args:
-            json_path: Optional path to a JSON persistence file. When None,
-                the store operates purely in memory.
-            auto_load: If True and json_path exists, load state from disk;
-                otherwise seed defaults (and persist if json_path is provided).
-        """
         self.json_path: Optional[str] = json_path
         self._kindergartens: Dict[str, Dict[str, Any]] = {}
+        self._substitutes: List[Dict[str, Any]] = []
         self._shifts: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._escalations: List[Dict[str, Any]] = []
         self._ticket_counter: int = 0
@@ -124,8 +198,9 @@ class LiveDataStore:
             self.reset()
 
     def reset(self) -> None:
-        """Reset all kindergartens, shifts, and escalations to initial defaults."""
+        """Reset all kindergartens, substitutes, shifts, and escalations to initial defaults."""
         self._kindergartens = copy.deepcopy(DEFAULT_KINDERGARTENS)
+        self._substitutes = copy.deepcopy(DEFAULT_SUBSTITUTES)
         self._shifts = {}
         for shift in DEFAULT_SHIFTS:
             key = (shift["garden_name"], shift["shift_date"])
@@ -140,14 +215,7 @@ class LiveDataStore:
             self.save_to_json(self.json_path)
 
     def save_to_json(self, path: Optional[str] = None) -> None:
-        """Serialize the current store state to a UTF-8 JSON file.
-
-        Args:
-            path: Target file path. Defaults to ``self.json_path``.
-
-        Raises:
-            ValueError: If no path is provided and ``self.json_path`` is None.
-        """
+        """Serialize the current store state to a UTF-8 JSON file."""
         target_path = path or self.json_path
         if not target_path:
             raise ValueError("No JSON path specified for saving LiveDataStore.")
@@ -158,6 +226,7 @@ class LiveDataStore:
 
         payload = {
             "kindergartens": self._kindergartens,
+            "substitutes": self._substitutes,
             "shifts": list(self._shifts.values()),
             "escalations": self._escalations,
             "ticket_counter": self._ticket_counter,
@@ -166,15 +235,7 @@ class LiveDataStore:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
 
     def load_from_json(self, path: Optional[str] = None) -> None:
-        """Load store state from a UTF-8 JSON file.
-
-        Args:
-            path: Source file path. Defaults to ``self.json_path``.
-
-        Raises:
-            ValueError: If no path is provided and ``self.json_path`` is None.
-            FileNotFoundError: If the target JSON file does not exist.
-        """
+        """Load store state from a UTF-8 JSON file."""
         target_path = path or self.json_path
         if not target_path:
             raise ValueError("No JSON path specified for loading LiveDataStore.")
@@ -185,6 +246,7 @@ class LiveDataStore:
             payload = json.load(fh)
 
         self._kindergartens = copy.deepcopy(payload.get("kindergartens", {}))
+        self._substitutes = copy.deepcopy(payload.get("substitutes", DEFAULT_SUBSTITUTES))
         self._shifts = {}
         for shift in payload.get("shifts", []):
             key = (shift["garden_name"], shift["shift_date"])
@@ -205,6 +267,21 @@ class LiveDataStore:
             if match:
                 max_num = max(max_num, int(match.group(1)))
         return max_num
+
+    def list_substitutes(self) -> List[Dict[str, Any]]:
+        """Return copies of all registered substitute candidates."""
+        return copy.deepcopy(self._substitutes)
+
+    def get_substitute(self, candidate_name: str) -> Optional[Dict[str, Any]]:
+        """Retrieve a substitute record by full name, or None if not found."""
+        cleaned = (candidate_name or "").strip()
+        if not cleaned:
+            return None
+        for sub in self._substitutes:
+            full = sub.get("full_name") or f"{sub.get('first_name', '')} {sub.get('last_name', '')}".strip()
+            if full == cleaned:
+                return copy.deepcopy(sub)
+        return None
 
     def resolve_garden_name(self, garden_name: str) -> str:
         """Normalize garden names and map known aliases to canonical Hebrew names."""
@@ -278,16 +355,7 @@ class LiveDataStore:
         candidate_name: str,
         arrival_time: Optional[str] = None,
     ) -> Tuple[bool, Dict[str, Any]]:
-        """Attempt to assign a candidate to an open shift without double-booking.
-
-        Returns:
-            A tuple ``(assigned, shift_record)`` where ``assigned`` is True if
-            the shift transitioned from OPEN to ASSIGNED, and False if the shift
-            was already assigned (no mutation performed).
-
-        Raises:
-            KeyError: If no shift exists for the given garden and date.
-        """
+        """Attempt to assign a candidate to an open shift without double-booking."""
         canonical_garden = self.resolve_garden_name(garden_name)
         clean_date = (shift_date or "").strip()
         key = (canonical_garden, clean_date)

@@ -11,6 +11,7 @@ provider or transport failures are translated into domain exceptions.
 import os as _os
 
 try:
+    from source import data_store as _data_store
     from source import dialogue_agent as _dialogue_agent
     from source import special_classifier as _special_classifier
     from source.exceptions import (
@@ -27,6 +28,7 @@ try:
         ExtractedConstraints,
     )
 except (ImportError, ModuleNotFoundError):  # pragma: no cover
+    import data_store as _data_store  # type: ignore
     import dialogue_agent as _dialogue_agent  # type: ignore
     import special_classifier as _special_classifier  # type: ignore
     from exceptions import (  # type: ignore
@@ -50,6 +52,26 @@ def _context_to_candidate_match(shift: DialogueContext) -> _CandidateMatch:
     parts = full_name.split(None, 1)
     first_name = parts[0] if parts else ""
     last_name = parts[1] if len(parts) > 1 else ""
+
+    stored = None
+    try:
+        stored = _data_store.get_default_store().get_substitute(full_name)
+    except Exception:
+        stored = None
+
+    if stored:
+        return _CandidateMatch(
+            substitute_id=int(stored.get("substitute_id", 0)),
+            first_name=stored.get("first_name", first_name),
+            last_name=stored.get("last_name", last_name),
+            city=stored.get("city", ""),
+            neighborhood=stored.get("neighborhood", ""),
+            experience_years=int(stored.get("experience_years", 0)),
+            certifications=list(stored.get("certifications", [])),
+            distance_km=0.0,
+            phone_number=shift.candidate_phone or stored.get("phone_number", ""),
+        )
+
     return _CandidateMatch(
         substitute_id=0,
         first_name=first_name,
@@ -68,19 +90,7 @@ def draft_shift_invitation(
     *,
     stub_mode: bool = False,
 ) -> str:
-    """Draft a Hebrew WhatsApp shift invitation message for a substitute.
-
-    Args:
-        shift: Domain context describing the candidate and shift details.
-        stub_mode: When True, returns a deterministic offline message without
-            calling an external LLM server.
-
-    Returns:
-        The formatted invitation message text.
-
-    Raises:
-        DialogueServiceError: If generating the invitation fails or returns empty output.
-    """
+    """Draft a Hebrew WhatsApp shift invitation message for a substitute."""
     try:
         agent = _dialogue_agent.DialogueAgent(stub_mode=stub_mode)
         candidate = _context_to_candidate_match(shift)
@@ -108,20 +118,7 @@ def reply_to_substitute_question(
     *,
     stub_mode: bool = False,
 ) -> str:
-    """Generate a grounded Hebrew reply to a substitute's follow-up question.
-
-    Args:
-        shift: Domain context including shift details and conversation history.
-        message_text: The substitute's incoming question or message.
-        stub_mode: When True, returns a deterministic offline reply without
-            calling an external LLM server.
-
-    Returns:
-        The generated reply text.
-
-    Raises:
-        DialogueServiceError: If generating the reply fails or returns empty output.
-    """
+    """Generate a grounded Hebrew reply to a substitute's follow-up question."""
     try:
         agent = _dialogue_agent.DialogueAgent(stub_mode=stub_mode)
         reply = agent.continue_conversation(
@@ -147,23 +144,7 @@ def classify_substitute_reply(
     stub_mode: bool = False,
     use_special_classifier: bool = False,
 ) -> ExtractedConstraints:
-    """Classify a substitute's reply and extract scheduling constraints.
-
-    Args:
-        shift: Domain context describing the candidate and shift details.
-        reply_text: The substitute's WhatsApp reply text.
-        stub_mode: When True, returns deterministic stub constraints without
-            calling an external LLM server.
-        use_special_classifier: When True (or when ``USE_HF_PRECLASSIFIER=true``
-            is set in the environment), tries the fast special-purpose NLI
-            pre-classifier before falling back to the general-purpose LLM.
-
-    Returns:
-        An ExtractedConstraints instance with availability status and constraints.
-
-    Raises:
-        DialogueServiceError: If classification fails or returns invalid output.
-    """
+    """Classify a substitute's reply and extract scheduling constraints."""
     try:
         env_enabled = _os.getenv("USE_HF_PRECLASSIFIER", "").strip().lower() in (
             "1",
@@ -196,16 +177,13 @@ def classify_substitute_reply(
 
 
 __all__ = [
-    # Domain types
     "DialogueContext",
     "ExtractedConstraints",
-    # Domain exceptions
     "DialogueServiceError",
     "DialogueConnectionError",
     "DialogueAuthenticationError",
     "DialogueRateLimitError",
     "DialogueResponseError",
-    # Black-box domain functions
     "draft_shift_invitation",
     "reply_to_substitute_question",
     "classify_substitute_reply",
