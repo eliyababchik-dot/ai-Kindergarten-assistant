@@ -1,7 +1,7 @@
-"""Structured live data store for kindergartens, substitutes, absences, shifts, and escalations.
+"""Structured live data store for kindergartens, substitutes, distances, absences, shifts, outreach threads, and escalations.
 
 Provides an in-memory and optional JSON-backed store shared across the
-coordinator app (MVP Stage 2) and developer dashboard.
+coordinator app, automatic Stage 3 ranking engine, and WhatsApp outreach pipeline.
 Compatible with Python 3.8+.
 """
 
@@ -38,9 +38,13 @@ DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
         "full_name": "חן כהן",
         "city": "ירושלים",
         "neighborhood": "רחביה",
+        "age": 29,
         "experience_years": 5,
         "certifications": ["עזרה ראשונה", "חינוך מיוחד"],
         "phone_number": "050-1111111",
+        "available_days": ["ראשון", "שני", "שלישי", "רביעי", "חמישי"],
+        "available_start": "07:30",
+        "available_end": "15:00",
     },
     {
         "substitute_id": 2,
@@ -49,9 +53,13 @@ DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
         "full_name": "מיכל לוי",
         "city": "ירושלים",
         "neighborhood": "תלפיות",
+        "age": 27,
         "experience_years": 4,
         "certifications": ["עזרה ראשונה"],
         "phone_number": "050-2222222",
+        "available_days": ["ראשון", "שני", "רביעי", "חמישי"],
+        "available_start": "07:30",
+        "available_end": "14:30",
     },
     {
         "substitute_id": 3,
@@ -60,9 +68,13 @@ DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
         "full_name": "שרה לוי",
         "city": "ירושלים",
         "neighborhood": "בית הכרם",
+        "age": 25,
         "experience_years": 3,
         "certifications": ["עזרה ראשונה"],
         "phone_number": "050-3333333",
+        "available_days": ["ראשון", "שלישי", "רביעי", "שישי"],
+        "available_start": "07:30",
+        "available_end": "14:00",
     },
     {
         "substitute_id": 4,
@@ -71,9 +83,13 @@ DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
         "full_name": "רחל כהן",
         "city": "ירושלים",
         "neighborhood": "קטמון",
+        "age": 33,
         "experience_years": 6,
         "certifications": ["עזרה ראשונה", "גיל הרך"],
         "phone_number": "050-4444444",
+        "available_days": ["ראשון", "שני", "שלישי", "חמישי"],
+        "available_start": "07:30",
+        "available_end": "15:00",
     },
     {
         "substitute_id": 5,
@@ -82,9 +98,13 @@ DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
         "full_name": "נועה ישראלי",
         "city": "ירושלים",
         "neighborhood": "בקעה",
+        "age": 23,
         "experience_years": 2,
         "certifications": [],
         "phone_number": "050-5555555",
+        "available_days": ["שני", "חמישי", "שישי"],
+        "available_start": "08:00",
+        "available_end": "14:00",
     },
     {
         "substitute_id": 6,
@@ -93,9 +113,13 @@ DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
         "full_name": "מאיה אברהם",
         "city": "ירושלים",
         "neighborhood": "גילה",
+        "age": 28,
         "experience_years": 4,
         "certifications": ["עזרה ראשונה"],
         "phone_number": "050-6666666",
+        "available_days": ["ראשון", "שני", "שלישי", "רביעי", "חמישי"],
+        "available_start": "08:00",
+        "available_end": "14:30",
     },
     {
         "substitute_id": 7,
@@ -104,10 +128,39 @@ DEFAULT_SUBSTITUTES: List[Dict[str, Any]] = [
         "full_name": "יעל גולן",
         "city": "ירושלים",
         "neighborhood": "רמות",
+        "age": 35,
         "experience_years": 7,
         "certifications": ["עזרה ראשונה", "חינוך מיוחד"],
         "phone_number": "050-7777777",
+        "available_days": ["ראשון", "שלישי", "רביעי", "חמישי"],
+        "available_start": "07:30",
+        "available_end": "15:00",
     },
+]
+
+
+DEFAULT_GARDEN_DISTANCES: List[Dict[str, Any]] = [
+    {"substitute_id": 1, "garden_name": "גן שקד", "distance_km": 1.1},
+    {"substitute_id": 1, "garden_name": "גן רימון", "distance_km": 4.2},
+    {"substitute_id": 1, "garden_name": "גן אלון", "distance_km": 3.5},
+    {"substitute_id": 2, "garden_name": "גן שקד", "distance_km": 4.0},
+    {"substitute_id": 2, "garden_name": "גן רימון", "distance_km": 0.9},
+    {"substitute_id": 2, "garden_name": "גן אלון", "distance_km": 6.4},
+    {"substitute_id": 3, "garden_name": "גן שקד", "distance_km": 3.2},
+    {"substitute_id": 3, "garden_name": "גן רימון", "distance_km": 6.1},
+    {"substitute_id": 3, "garden_name": "גן אלון", "distance_km": 0.8},
+    {"substitute_id": 4, "garden_name": "גן שקד", "distance_km": 2.3},
+    {"substitute_id": 4, "garden_name": "גן רימון", "distance_km": 2.6},
+    {"substitute_id": 4, "garden_name": "גן אלון", "distance_km": 4.9},
+    {"substitute_id": 5, "garden_name": "גן שקד", "distance_km": 2.9},
+    {"substitute_id": 5, "garden_name": "גן רימון", "distance_km": 1.8},
+    {"substitute_id": 5, "garden_name": "גן אלון", "distance_km": 5.5},
+    {"substitute_id": 6, "garden_name": "גן שקד", "distance_km": 7.4},
+    {"substitute_id": 6, "garden_name": "גן רימון", "distance_km": 4.8},
+    {"substitute_id": 6, "garden_name": "גן אלון", "distance_km": 8.9},
+    {"substitute_id": 7, "garden_name": "גן שקד", "distance_km": 6.8},
+    {"substitute_id": 7, "garden_name": "גן רימון", "distance_km": 9.5},
+    {"substitute_id": 7, "garden_name": "גן אלון", "distance_km": 5.7},
 ]
 
 
@@ -189,13 +242,14 @@ DEFAULT_SHIFTS: List[Dict[str, Any]] = [
 
 
 class LiveDataStore:
-    """In-memory and optional JSON-backed store for kindergartens, substitutes, absences, shifts, and escalations."""
+    """In-memory and optional JSON-backed store for kindergartens, substitutes, distances, absences, shifts, outreach threads, and escalations."""
 
     def __init__(self, json_path: Optional[str] = None, auto_load: bool = True) -> None:
         self.json_path: Optional[str] = json_path
         self._last_mtime: Optional[float] = None
         self._kindergartens: Dict[str, Dict[str, Any]] = {}
         self._substitutes: List[Dict[str, Any]] = []
+        self._garden_distances: List[Dict[str, Any]] = []
         self._shifts: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._escalations: List[Dict[str, Any]] = []
         self._ticket_counter: int = 0
@@ -203,6 +257,8 @@ class LiveDataStore:
         self._absence_counter: int = 0
         self._notifications: List[Dict[str, Any]] = []
         self._notification_counter: int = 0
+        self._outreach_threads: List[Dict[str, Any]] = []
+        self._outreach_counter: int = 0
 
         if json_path and auto_load and os.path.exists(json_path):
             self.load_from_json(json_path)
@@ -221,9 +277,10 @@ class LiveDataStore:
             pass
 
     def reset(self) -> None:
-        """Reset all kindergartens, substitutes, absences, shifts, and escalations to initial defaults."""
+        """Reset all kindergartens, substitutes, distances, absences, shifts, outreach threads, and escalations to defaults."""
         self._kindergartens = copy.deepcopy(DEFAULT_KINDERGARTENS)
         self._substitutes = copy.deepcopy(DEFAULT_SUBSTITUTES)
+        self._garden_distances = copy.deepcopy(DEFAULT_GARDEN_DISTANCES)
         self._shifts = {}
         for shift in DEFAULT_SHIFTS:
             key = (shift["garden_name"], shift["shift_date"])
@@ -234,6 +291,8 @@ class LiveDataStore:
         self._absence_counter = 0
         self._notifications = []
         self._notification_counter = 0
+        self._outreach_threads = []
+        self._outreach_counter = 0
         self._persist_if_configured()
 
     def _persist_if_configured(self) -> None:
@@ -254,6 +313,7 @@ class LiveDataStore:
         payload = {
             "kindergartens": self._kindergartens,
             "substitutes": self._substitutes,
+            "garden_distances": self._garden_distances,
             "shifts": list(self._shifts.values()),
             "escalations": self._escalations,
             "ticket_counter": self._ticket_counter,
@@ -261,6 +321,8 @@ class LiveDataStore:
             "absence_counter": self._absence_counter,
             "notifications": self._notifications,
             "notification_counter": self._notification_counter,
+            "outreach_threads": self._outreach_threads,
+            "outreach_counter": self._outreach_counter,
         }
         with open(target_path, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
@@ -270,7 +332,7 @@ class LiveDataStore:
             pass
 
     def load_from_json(self, path: Optional[str] = None) -> None:
-        """Load store state from a UTF-8 JSON file."""
+        """Load store state from a UTF-8 JSON file and migrate any legacy substitute fields."""
         target_path = path or self.json_path
         if not target_path:
             raise ValueError("No JSON path specified for loading LiveDataStore.")
@@ -281,7 +343,54 @@ class LiveDataStore:
             payload = json.load(fh)
 
         self._kindergartens = copy.deepcopy(payload.get("kindergartens", {}))
-        self._substitutes = copy.deepcopy(payload.get("substitutes", DEFAULT_SUBSTITUTES))
+
+        raw_subs = payload.get("substitutes")
+        needs_migration = False
+        if not raw_subs:
+            self._substitutes = copy.deepcopy(DEFAULT_SUBSTITUTES)
+            needs_migration = True
+        else:
+            defaults_by_id = {int(s["substitute_id"]): s for s in DEFAULT_SUBSTITUTES}
+            defaults_by_name = {s["full_name"]: s for s in DEFAULT_SUBSTITUTES}
+            migrated_subs: List[Dict[str, Any]] = []
+            for idx, sub in enumerate(raw_subs, start=1):
+                item = copy.deepcopy(sub)
+                sub_id = int(item.get("substitute_id") or idx)
+                item["substitute_id"] = sub_id
+                full_name = (
+                    item.get("full_name")
+                    or f"{item.get('first_name', '')} {item.get('last_name', '')}".strip()
+                )
+                item["full_name"] = full_name
+                default_ref = defaults_by_id.get(sub_id) or defaults_by_name.get(full_name) or {}
+
+                if "available_days" not in item:
+                    item["available_days"] = copy.deepcopy(
+                        default_ref.get(
+                            "available_days",
+                            ["ראשון", "שני", "שלישי", "רביעי", "חמישי"],
+                        )
+                    )
+                    needs_migration = True
+                if not item.get("available_start"):
+                    item["available_start"] = default_ref.get("available_start", "07:30")
+                    needs_migration = True
+                if not item.get("available_end"):
+                    item["available_end"] = default_ref.get("available_end", "15:00")
+                    needs_migration = True
+                if "age" not in item:
+                    item["age"] = default_ref.get("age", 28)
+                    needs_migration = True
+                migrated_subs.append(item)
+            self._substitutes = migrated_subs
+
+        raw_dists = payload.get("garden_distances")
+        if not raw_dists:
+            self._garden_distances = copy.deepcopy(DEFAULT_GARDEN_DISTANCES)
+            needs_migration = True
+        else:
+            self._garden_distances = copy.deepcopy(raw_dists)
+
         self._shifts = {}
         for shift in payload.get("shifts", []):
             key = (shift["garden_name"], shift["shift_date"])
@@ -289,6 +398,7 @@ class LiveDataStore:
         self._escalations = copy.deepcopy(payload.get("escalations", []))
         self._absences = copy.deepcopy(payload.get("absences", []))
         self._notifications = copy.deepcopy(payload.get("notifications", []))
+        self._outreach_threads = copy.deepcopy(payload.get("outreach_threads", []))
 
         max_seq = self._max_ticket_sequence(self._escalations)
         stored_counter = int(payload.get("ticket_counter", 0))
@@ -301,14 +411,23 @@ class LiveDataStore:
             [{"ticket_id": n.get("notification_id", "")} for n in self._notifications]
         )
         self._notification_counter = max(int(payload.get("notification_counter", 0)), max_notif)
+
+        max_out = self._max_ticket_sequence(
+            [{"ticket_id": t.get("thread_id", "")} for t in self._outreach_threads]
+        )
+        self._outreach_counter = max(int(payload.get("outreach_counter", 0)), max_out)
+
         try:
             self._last_mtime = os.path.getmtime(target_path)
         except OSError:
             pass
 
+        if needs_migration and self.json_path:
+            self.save_to_json(self.json_path)
+
     @staticmethod
     def _max_ticket_sequence(escalations: List[Dict[str, Any]]) -> int:
-        """Return the highest numeric ticket suffix among loaded escalations."""
+        """Return the highest numeric ticket suffix among loaded records."""
         max_num = 0
         for item in escalations:
             ticket_id = str(item.get("ticket_id", ""))
@@ -320,6 +439,32 @@ class LiveDataStore:
     def list_substitutes(self) -> List[Dict[str, Any]]:
         """Return copies of all registered substitute candidates."""
         return copy.deepcopy(self._substitutes)
+
+    def update_substitute_availability(
+        self,
+        substitute_id: int,
+        available_days: List[str],
+        available_start: Optional[str] = None,
+        available_end: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Update working days and hours for a substitute candidate."""
+        self.reload_if_changed()
+        valid_days = {"ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי"}
+        cleaned_days = [d.strip() for d in available_days if d and d.strip() in valid_days]
+        for sub in self._substitutes:
+            if int(sub.get("substitute_id", -1)) == int(substitute_id):
+                sub["available_days"] = cleaned_days
+                if available_start:
+                    sub["available_start"] = available_start.strip()
+                if available_end:
+                    sub["available_end"] = available_end.strip()
+                self._persist_if_configured()
+                return copy.deepcopy(sub)
+        raise KeyError(f"לא נמצאה סייעת עם מזהה {substitute_id}.")
+
+    def list_garden_distances(self) -> List[Dict[str, Any]]:
+        """Return copies of all substitute-to-garden distance records."""
+        return copy.deepcopy(self._garden_distances)
 
     def get_substitute(self, candidate_name: str) -> Optional[Dict[str, Any]]:
         """Retrieve a substitute record by full name, or None if not found."""
@@ -426,7 +571,7 @@ class LiveDataStore:
         return True, copy.deepcopy(shift)
 
     # ------------------------------------------------------------------
-    # Coordinator Absence Reporting & Closure Notifications (MVP Stage 2)
+    # Coordinator Absence Reporting, Auto-Ranking & Closure Notifications
     # ------------------------------------------------------------------
 
     def create_absence_request(
@@ -439,11 +584,7 @@ class LiveDataStore:
         notes: str = "",
         requirements: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
-        """Open a new sudden-absence call and ensure a matching OPEN shift exists.
-
-        Does NOT send any WhatsApp messages automatically; the request remains
-        in OPEN status awaiting Stage 3 candidate ranking.
-        """
+        """Open a new sudden-absence call and ensure a matching OPEN shift exists."""
         self.reload_if_changed()
         canonical_garden = self.resolve_garden_name(garden_name)
         if self.get_garden(canonical_garden) is None:
@@ -512,6 +653,10 @@ class LiveDataStore:
             "notes": (notes or "").strip(),
             "requirements": list(requirements or []),
             "status": "OPEN",
+            "day_of_week": "",
+            "ranked_candidates": [],
+            "excluded_candidates": [],
+            "contacted_candidates": [],
             "assigned_substitute_id": None,
             "assigned_candidate_name": None,
             "arrival_time": None,
@@ -520,6 +665,30 @@ class LiveDataStore:
         self._absences.append(record)
         self._persist_if_configured()
         return copy.deepcopy(record)
+
+    def save_absence_ranking(
+        self,
+        ticket_code: str,
+        day_of_week: str,
+        ranked_candidates: List[Dict[str, Any]],
+        excluded_candidates: List[Dict[str, Any]],
+        contacted_candidates: Optional[List[str]] = None,
+        new_status: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Attach automatic Stage 3 ranking results and outreach status to an absence request."""
+        self.reload_if_changed()
+        for item in self._absences:
+            if item["ticket_code"] == ticket_code:
+                item["day_of_week"] = day_of_week
+                item["ranked_candidates"] = copy.deepcopy(ranked_candidates)
+                item["excluded_candidates"] = copy.deepcopy(excluded_candidates)
+                if contacted_candidates is not None:
+                    item["contacted_candidates"] = list(contacted_candidates)
+                if new_status:
+                    item["status"] = new_status
+                self._persist_if_configured()
+                return copy.deepcopy(item)
+        return None
 
     def list_absence_requests(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
         """Return copies of all absence requests (newest first)."""
@@ -588,6 +757,96 @@ class LiveDataStore:
 
         self._persist_if_configured()
         return copy.deepcopy(target)
+
+    # ------------------------------------------------------------------
+    # WhatsApp Outreach Threads (Stage 4 -> Stage 5 Auto-Assignment)
+    # ------------------------------------------------------------------
+
+    def create_outreach_thread(
+        self,
+        absence_code: str,
+        garden_name: str,
+        shift_date: str,
+        shift_hours: str,
+        rank: int,
+        substitute_id: int,
+        candidate_name: str,
+        candidate_phone: str,
+        score: float,
+        initial_message: str,
+    ) -> Dict[str, Any]:
+        """Create and persist a WhatsApp outreach conversation thread for a ranked candidate."""
+        self.reload_if_changed()
+        self._outreach_counter += 1
+        thread_id = f"WA-{self._outreach_counter:04d}"
+        now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+        record: Dict[str, Any] = {
+            "thread_id": thread_id,
+            "absence_code": absence_code,
+            "garden_name": self.resolve_garden_name(garden_name),
+            "shift_date": shift_date,
+            "shift_hours": shift_hours,
+            "rank": int(rank),
+            "substitute_id": int(substitute_id),
+            "candidate_name": candidate_name.strip(),
+            "candidate_phone": candidate_phone.strip(),
+            "score": float(score),
+            "status": "SENT",  # SENT | PENDING | QUESTION_ANSWERED | CONFIRMED_ASSIGNED | DECLINED | CLOSED_FILLED | ESCALATED
+            "messages": [
+                {
+                    "sender": "bot",
+                    "text": initial_message,
+                    "timestamp": now_iso,
+                }
+            ],
+            "created_at": now_iso,
+            "updated_at": now_iso,
+        }
+        self._outreach_threads.append(record)
+        self._persist_if_configured()
+        return copy.deepcopy(record)
+
+    def get_outreach_thread(self, thread_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve a single outreach thread by ID."""
+        self.reload_if_changed()
+        for t in self._outreach_threads:
+            if t["thread_id"] == thread_id:
+                return copy.deepcopy(t)
+        return None
+
+    def list_outreach_threads(self, absence_code: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return all outreach threads (optionally filtered by absence_code, ordered by rank)."""
+        self.reload_if_changed()
+        items = self._outreach_threads
+        if absence_code:
+            items = [t for t in items if t.get("absence_code") == absence_code]
+        return [copy.deepcopy(t) for t in sorted(items, key=lambda x: (x.get("absence_code", ""), x.get("rank", 99)))]
+
+    def append_outreach_message(
+        self,
+        thread_id: str,
+        sender: str,
+        text: str,
+        new_status: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Append a message ('candidate' or 'bot') to an outreach thread and optionally update status."""
+        self.reload_if_changed()
+        now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+        for t in self._outreach_threads:
+            if t["thread_id"] == thread_id:
+                t["messages"].append(
+                    {
+                        "sender": sender,
+                        "text": text,
+                        "timestamp": now_iso,
+                    }
+                )
+                if new_status:
+                    t["status"] = new_status
+                t["updated_at"] = now_iso
+                self._persist_if_configured()
+                return copy.deepcopy(t)
+        return None
 
     def list_notifications(self, unread_only: bool = False) -> List[Dict[str, Any]]:
         """Return coordinator closure notifications (newest first)."""
