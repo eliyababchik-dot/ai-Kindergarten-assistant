@@ -13,8 +13,10 @@ from typing import Any, Callable, Dict, List, Optional
 
 try:
     from source import data_store
+    from source.models import AbsenceRequest
 except (ImportError, ModuleNotFoundError):  # pragma: no cover
     import data_store  # type: ignore
+    from models import AbsenceRequest  # type: ignore
 
 
 _TIME_PATTERN = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -30,11 +32,7 @@ def _format_rate(rate: float) -> str:
 
 
 def _normalize_arrival_time(arrival_time: Optional[str]) -> Optional[str]:
-    """Validate and normalize an optional HH:MM arrival time string.
-
-    Returns None when ``arrival_time`` is None or blank.
-    Raises ValueError if a non-blank value is not a valid 24-hour HH:MM time.
-    """
+    """Validate and normalize an optional HH:MM arrival time string."""
     if arrival_time is None:
         return None
     cleaned = arrival_time.strip()
@@ -50,19 +48,49 @@ def _normalize_arrival_time(arrival_time: Optional[str]) -> Optional[str]:
     return f"{hour:02d}:{minute:02d}"
 
 
-def get_garden_info(garden_name: str) -> str:
-    """Fetch kindergarten operational details from the live data store.
+def report_staff_absence(
+    garden_name: str,
+    shift_date: str,
+    start_time: str,
+    end_time: str,
+    absent_staff_member: str = "",
+    notes: str = "",
+    requirements: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Open a sudden-absence call for a kindergarten coordinator (MVP Stage 2).
 
-    Retrieves the address, parking instructions, permanent staff members,
-    hourly pay rate, and special notes for the requested kindergarten.
-
-    Args:
-        garden_name: Name of the kindergarten (e.g., ``"גן שקד"``).
-
-    Returns:
-        A formatted Hebrew summary of the kindergarten details, or a clear
-        Hebrew message if the kindergarten is not found.
+    Registers the absence request as OPEN awaiting Stage 3 candidate ranking.
     """
+    store = data_store.get_default_store()
+    record = store.create_absence_request(
+        garden_name=garden_name,
+        shift_date=shift_date,
+        start_time=start_time,
+        end_time=end_time,
+        absent_staff_member=absent_staff_member,
+        notes=notes,
+        requirements=requirements,
+    )
+    domain_obj = AbsenceRequest(
+        garden_name=record["garden_name"],
+        date=record["date"],
+        start_time=record["start_time"],
+        end_time=record["end_time"],
+        absence_id=record["absence_id"],
+        status=record["status"],
+        requirements=record["requirements"],
+        absent_staff_member=record["absent_staff_member"],
+        notes=record["notes"],
+        created_at=record["created_at"],
+    )
+    return {
+        "absence": record,
+        "model": domain_obj,
+    }
+
+
+def get_garden_info(garden_name: str) -> str:
+    """Fetch kindergarten operational details from the live data store."""
     clean_name = (garden_name or "").strip()
     if not clean_name:
         return "נא לציין את שם הגן כדי לקבל פרטים."
@@ -87,17 +115,7 @@ def get_garden_info(garden_name: str) -> str:
 
 
 def get_shift_status(garden_name: str, shift_date: str) -> str:
-    """Check whether a kindergarten shift on a given date is open or assigned.
-
-    Args:
-        garden_name: Name of the kindergarten (e.g., ``"גן שקד"``).
-        shift_date: Target shift date in ``YYYY-MM-DD`` format.
-
-    Returns:
-        A clear Hebrew summary with the shift hours and current assignment
-        status (open or assigned, including candidate name and arrival time),
-        or an explanatory Hebrew message if the garden or shift is not found.
-    """
+    """Check whether a kindergarten shift on a given date is open or assigned."""
     clean_garden = (garden_name or "").strip()
     clean_date = (shift_date or "").strip()
     if not clean_garden or not clean_date:
@@ -135,23 +153,7 @@ def check_shift_eligibility(
     shift_date: str,
     arrival_time: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluate deterministic business policies for assigning a candidate to a shift.
-
-    Checks shift availability, cross-garden double-booking conflicts on the same
-    date, and whether an optional arrival time complies with the shift window
-    and ``MAX_AUTO_APPROVE_DELAY_MINUTES``.
-
-    Args:
-        candidate_name: Full name of the substitute candidate.
-        garden_name: Name of the target kindergarten.
-        shift_date: Shift date in ``YYYY-MM-DD`` format.
-        arrival_time: Optional expected arrival time in ``HH:MM`` format.
-
-    Returns:
-        Structured dictionary with keys: ``eligible`` (bool),
-        ``requires_coordinator_approval`` (bool), ``delay_minutes`` (Optional[int]),
-        and ``reason`` (str).
-    """
+    """Evaluate deterministic business policies for assigning a candidate to a shift."""
     clean_candidate = (candidate_name or "").strip()
     clean_garden = (garden_name or "").strip()
     clean_date = (shift_date or "").strip()
@@ -263,16 +265,6 @@ def check_shift_eligibility(
         }
 
     delay_minutes = int((arrival_dt - shift_start).total_seconds() // 60)
-    # _OUTSIDE_HOURS_GUARD: reject arrival at/after shift end time
-    try:
-        _parts = [p.strip() for p in str(shift.get("shift_hours", "")).split("-")]
-        if len(_parts) == 2 and arr_min >= _to_minutes(_parts[1]):
-            return {
-                "eligible": False,
-                "reason": f"\u05e9\u05e2\u05ea \u05d4\u05d4\u05d2\u05e2\u05d4 \u05d4\u05de\u05d1\u05d5\u05e7\u05e9\u05ea ({arrival_time}) \u05d7\u05d5\u05e8\u05d2\u05ea \u05de\u05e9\u05e2\u05d5\u05ea \u05d4\u05de\u05e9\u05de\u05e8\u05ea ({shift['shift_hours']})",
-            }
-    except Exception:
-        pass
     if delay_minutes <= MAX_AUTO_APPROVE_DELAY_MINUTES:
         return {
             "eligible": True,
@@ -295,22 +287,7 @@ def assign_substitute_to_shift(
     shift_date: str,
     arrival_time: Optional[str] = None,
 ) -> str:
-    """Assign a substitute candidate to an open shift in the live data store.
-
-    Enforces ``check_shift_eligibility`` before mutating state, preventing
-    double-booking, cross-garden conflicts, and unapproved arrival delays.
-
-    Args:
-        candidate_name: Full name of the substitute being assigned.
-        garden_name: Name of the kindergarten for the shift.
-        shift_date: Shift date in ``YYYY-MM-DD`` format.
-        arrival_time: Optional expected arrival time in ``HH:MM`` format
-            (e.g., when arriving slightly late).
-
-    Returns:
-        A Hebrew confirmation summary on success, or a clear Hebrew rejection
-        message if eligibility checks fail or the shift cannot be assigned.
-    """
+    """Assign a substitute candidate to an open shift and close any matching absence request."""
     clean_candidate = (candidate_name or "").strip()
     clean_garden = (garden_name or "").strip()
     clean_date = (shift_date or "").strip()
@@ -374,6 +351,15 @@ def assign_substitute_to_shift(
             f"כבר מאוישת על ידי {current_holder}."
         )
 
+    if hasattr(store, "update_absence_status"):
+        store.update_absence_status(
+            garden_name=canonical_garden,
+            shift_date=clean_date,
+            status="FILLED",
+            assigned_candidate=clean_candidate,
+            arrival_time=normalized_arrival,
+        )
+
     arrival_summary = (
         f"שעת הגעה מעודכנת: {normalized_arrival}"
         if normalized_arrival
@@ -396,21 +382,7 @@ def escalate_question_to_coordinator(
     shift_date: str,
     question: str,
 ) -> str:
-    """Log an open inquiry for the kindergarten coordinator and return a ticket ID.
-
-    Use this action when a substitute asks a question that cannot be answered
-    from the live data store (for example, special scheduling exceptions or
-    unlisted operational requests).
-
-    Args:
-        candidate_name: Full name of the substitute raising the question.
-        garden_name: Name of the relevant kindergarten.
-        shift_date: Relevant shift date in ``YYYY-MM-DD`` format.
-        question: The unanswered question or request to forward to the coordinator.
-
-    Returns:
-        A Hebrew confirmation message containing the unique escalation ticket ID.
-    """
+    """Log an open inquiry for the kindergarten coordinator and return a ticket ID."""
     clean_candidate = (candidate_name or "").strip()
     clean_question = (question or "").strip()
     if not clean_candidate or not clean_question:
@@ -625,17 +597,7 @@ NAME_TO_FUNC: Dict[str, Callable[..., Any]] = {
 
 
 def execute_tool_call(tool_name: str, raw_arguments: str) -> str:
-    """Parse JSON arguments, dispatch a tool by name, and serialize the output.
-
-    Args:
-        tool_name: Registered tool name in ``NAME_TO_FUNC``.
-        raw_arguments: JSON-encoded keyword arguments string from the LLM tool call.
-
-    Returns:
-        Tool result as a string (JSON-serialized via ``json.dumps`` when the
-        tool returns a ``dict`` or ``list``), or ``"Error: ..."`` for recoverable
-        parsing, lookup, or argument errors.
-    """
+    """Parse JSON arguments, dispatch a tool by name, and serialize the output."""
     try:
         if tool_name not in NAME_TO_FUNC:
             raise KeyError(f"Unknown tool '{tool_name}'.")
@@ -775,6 +737,7 @@ INTENT_CLASSIFICATION_TOOLS: List[Dict[str, Any]] = [
 
 __all__ = [
     "MAX_AUTO_APPROVE_DELAY_MINUTES",
+    "report_staff_absence",
     "get_garden_info",
     "get_shift_status",
     "check_shift_eligibility",

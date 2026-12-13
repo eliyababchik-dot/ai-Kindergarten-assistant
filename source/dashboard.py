@@ -1,7 +1,7 @@
 """
-Local Visual Dashboard for the Kindergarten Substitute Teacher Agent.
+Local Visual Dashboard for the Kindergarten Substitute Teacher Agent (Developer View).
 Zero external dependencies (uses Python 3.8 standard library http.server)
-and connects directly to the project's real dialogue and evaluation modules.
+and shares live state with the Coordinator App (source/app.py).
 """
 
 import dataclasses
@@ -15,7 +15,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Dict, List
 
-from source.data_store import get_default_store
+from source.data_store import LiveDataStore, get_default_store, set_default_store
 from source.dialogue_agent import DialogueAgent, generate_tool_aware_reply
 from source.models import DialogueContext, ExtractedConstraints
 from source.substitute_dialogue import (
@@ -27,34 +27,40 @@ from source.tools import assign_substitute_to_shift, check_shift_eligibility
 
 PROJECT_FILES_CATALOG: List[Dict[str, str]] = [
     {
+        "path": "source/app.py",
+        "title": "אפליקציית הרכזת (User App - שלב 2)",
+        "layer": "ממשק משתמש",
+        "desc": "אפליקציה נקייה לרכזת השיבוץ עם כפתור דיווח היעדרות, מעקב קריאות והתראות סגירה.",
+    },
+    {
         "path": "source/models.py",
         "title": "מודל הנתונים (Data Models)",
         "layer": "ליבת המערכת",
-        "desc": "מגדיר את פרטי המשמרת (DialogueContext) ואת מבנה התשובה המפוענחת (ExtractedConstraints).",
+        "desc": "מגדיר את קריאת ההיעדרות (AbsenceRequest), פרטי המשמרת (DialogueContext) והפלט המובנה.",
+    },
+    {
+        "path": "source/data_store.py",
+        "title": "מאגר הנתונים החי (Live Data Store)",
+        "layer": "נתונים ושמירה",
+        "desc": "מנהל גנים, סייעות, קריאות היעדרות, משמרות והתראות סגירה לרכזת עם שמירה לקובץ.",
+    },
+    {
+        "path": "source/tools.py",
+        "title": "כלים דטרמיניסטיים (Tools & Policies)",
+        "layer": "ליבת המערכת",
+        "desc": "פתיחת קריאות היעדרות, בדיקת זכאות שיבוץ, מניעת כפל שיבוץ והסלמה לרכזת.",
     },
     {
         "path": "source/dialogue_agent.py",
-        "title": "מנוע השיחה וה-LLM",
-        "layer": "ליבת המערכת",
+        "title": "מנוע השיחה וה-LLM (שלב 4)",
+        "layer": "בינה מלאכותית",
         "desc": "מנסח הודעות וואטסאפ, שומר היסטוריה מוגבלת, מחשב עלויות ורמת ביטחון ומונע הזיות.",
-    },
-    {
-        "path": "source/exceptions.py",
-        "title": "ניהול שגיאות תחום",
-        "layer": "ארכיטקטורה",
-        "desc": "מתרגם שגיאות טכניות של רשת או ספק AI להודעות ברורות בעברית.",
     },
     {
         "path": "source/substitute_dialogue.py",
         "title": "ממשק קופסה שחורה (Facade)",
         "layer": "ארכיטקטורה",
-        "desc": "חושף לשאר האפליקציה רק 3 פונקציות פשוטות בשפת עולם הגנים.",
-    },
-    {
-        "path": "source/special_classifier.py",
-        "title": "מסנן מהיר (מודל ייעודי)",
-        "layer": "אופטימיזציה",
-        "desc": "מסווג תשובות קצרות וברורות במהירות לפני פנייה למודל הכללי.",
+        "desc": "חושף לשאר האפליקציה 3 פונקציות פשוטות בשפת עולם הגנים.",
     },
     {
         "path": "evals/eval_dataset.json",
@@ -68,26 +74,20 @@ PROJECT_FILES_CATALOG: List[Dict[str, str]] = [
         "layer": "איכות ובדיקות",
         "desc": "מריץ את הסוכן על סט ההערכה, מודד אחוזי הצלחה ומזהה רגרסיות.",
     },
-    {
-        "path": "tests/test_dialogue_agent.py",
-        "title": "בדיקות אוטומטיות לליבה",
-        "layer": "איכות ובדיקות",
-        "desc": "מוודא שכל כללי הבטיחות, הפענוח וההיסטוריה עובדים תקין.",
-    },
 ]
 
 MISSING_ROADMAP: List[Dict[str, str]] = [
     {
-        "title": "מסד נתונים (גנים, שיבוצים וסייעות)",
-        "desc": "שמירת רשימת הגנים, הסייעות הזמינות והיסטוריית השיבוצים במקום הזנה ידנית.",
+        "title": "שלב 1 ב-MVP: טופס רישום סייעות למאגר",
+        "desc": "טופס קליטה לסייעות חדשות (פרטים, ניסיון, הכשרות וימי זמינות קבועים).",
     },
     {
-        "title": "חיבור לוואטסאפ אמיתי (WhatsApp API / Webhook)",
-        "desc": "קבלת הודעות אמיתיות מטלפונים של סייעות ושליחת תשובות אוטומטית.",
+        "title": "שלב 3 ב-MVP: סינון זמינות ודירוג יוריסטי אוטומטי",
+        "desc": "חישוב ציון התאמה לכל סייעת פנויה לפי מרחק, ניסיון והכשרות לפני שליחת וואטסאפ.",
     },
     {
-        "title": "חיפוש בנהלי גן ומידע חיצוני (RAG - מודול 5)",
-        "desc": "שליפת כתובות, קודי שער, חניה ונהלים מתוך קובצי מידע של הרשת.",
+        "title": "שלב 5 ב-MVP: מיון יוריסטי מחדש וסגירה אוטומטית",
+        "desc": "שקלול מחדש של הסייעות שאישרו הגעה (כולל קנס איחור) ובחירת המדורגת ראשונה.",
     },
 ]
 
@@ -98,7 +98,6 @@ ACTIVE_SESSION: Dict[str, Any] = {
 
 
 def _get_substitutes_list() -> List[Dict[str, Any]]:
-    """Fetch all registered substitutes from the live data store."""
     store = get_default_store()
     if hasattr(store, "list_substitutes"):
         return store.list_substitutes()
@@ -112,7 +111,6 @@ def _get_substitutes_list() -> List[Dict[str, Any]]:
 
 
 def _render_substitute_options_html() -> str:
-    """Build <option> tags for all substitutes in the dashboard dropdown."""
     options: List[str] = []
     for idx, sub in enumerate(_get_substitutes_list()):
         full_name = (
@@ -188,7 +186,6 @@ def _is_question_message(text: str) -> bool:
 
 def _simulate_stub_classification(reply_text: str):
     """Deterministic stub classifier supporting short refusals ('לא') and Hebrew time phrases."""
-    from source.dialogue_agent import ExtractedConstraints
     from source.special_classifier import is_unambiguous_confirmation
 
     clean = (reply_text or "").strip()
@@ -303,8 +300,6 @@ def _compose_bot_reply(ctx, user_text, extracted, stub_mode: bool = False) -> st
     clean_r = (user_text if isinstance(user_text, str) else "").strip()
     is_stub = bool(stub_mode)
     from source.tools import (
-        assign_substitute_to_shift,
-        check_shift_eligibility,
         escalate_question_to_coordinator,
         get_garden_info,
     )
@@ -479,7 +474,7 @@ def _build_html_page() -> str:
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>לוח בקרה - סוכן שיבוץ סייעות</title>
+<title>לוח בקרה למפתחות - סוכן שיבוץ סייעות</title>
 <style>
   :root {{
     --bg: #f4f6f9;
@@ -689,21 +684,21 @@ def _build_html_page() -> str:
 
 <header>
   <div>
-    <h1>לוח בקרה ויזואלי — עוזר שיבוץ סייעות בגנים</h1>
-    <p>ממשק חי לבדיקת שיחות וואטסאפ, הבנת "המוח" של הסוכן וסקירת מצב הפרויקט</p>
+    <h1>לוח בקרה לפיתוח — סוכן שיבוץ סייעות (שלב 4)</h1>
+    <p>כלי פיתוח ובקרה לצוות: סימולציית שיחות וואטסאפ, צפייה בפענוח ה-AI ומעבדת Eval</p>
   </div>
   <div class="mode-box">
     <label for="modeSelect" style="color:white; margin:0;">מצב הפעלה:</label>
     <select id="modeSelect" style="width:auto; padding:5px 8px;">
-      <option value="stub" selected>מצב הדמיה חכם (ללא Ollama)</option>
-      <option value="live">מודל מקומי אמיתי (Ollama)</option>
+      <option value="stub" selected>מצב הדמיה חכם (ללא LLM)</option>
+      <option value="live">מודל אמיתי (Gemini / Ollama)</option>
     </select>
   </div>
 </header>
 
 <div class="tabs">
   <button class="tab-btn active" onclick="switchTab('chat', this)">1. סימולטור שיחת וואטסאפ</button>
-  <button class="tab-btn" onclick="switchTab('map', this)">2. מה קיים בפרויקט ומה חסר?</button>
+  <button class="tab-btn" onclick="switchTab('map', this)">2. ארכיטקטורת הפרויקט ומפת MVP</button>
   <button class="tab-btn" onclick="switchTab('eval', this)">3. מעבדת איכות והערכה (Eval)</button>
 </div>
 
@@ -759,7 +754,7 @@ def _build_html_page() -> str:
           <button class="chip" onclick="quickReply('היי, כן בוודאי! אגיע מחר בזמן')">אישור מלא</button>
           <button class="chip" onclick="quickReply('איזה כיף! רק שמה את הילד בגן ב-08:30 ומגיעה מיד')">איחור קל (08:30)</button>
           <button class="chip" onclick="quickReply('לצערי אני תפוסה מחר בגן אחר')">סירוב</button>
-          <button class="chip" onclick="quickReply('יש חניה ליד הגן?')">שאלה שלא במידע (בדיקת הזיות)</button>
+          <button class="chip" onclick="quickReply('יש חניה ליד הגן?')">שאלה מהמאגר</button>
         </div>
       </div>
 
@@ -797,12 +792,12 @@ def _build_html_page() -> str:
     </div>
 
     <div class="card">
-      <h2>מה עדיין לא נמצא בפרויקט (השלבים הבאים)</h2>
+      <h2>השלבים הבאים ב-MVP</h2>
       <table class="kv-table" id="roadmapTable">
         <thead>
           <tr>
-            <th>רכיב חסר</th>
-            <th>למה הוא נועד ומתי מוסיפים אותו</th>
+            <th>רכיב</th>
+            <th>תפקיד במערכת</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -948,7 +943,7 @@ async function loadProjectMap() {{
   const res = await fetch('/api/project-status');
   const data = await res.json();
   document.getElementById('mapSummary').innerHTML =
-    'קיימים כרגע בתיקייה <b>' + data.present_count + ' מתוך ' + data.total_planned_core + '</b> רכיבי הליבה של מודול 3.';
+    'קיימים כרגע בתיקייה <b>' + data.present_count + ' מתוך ' + data.total_planned_core + '</b> רכיבי הליבה.';
 
   const tbody = document.querySelector('#filesTable tbody');
   tbody.innerHTML = '';
@@ -1052,6 +1047,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     shift_hours=body.get("shift_hours", "08:00-14:00"),
                 )
                 _ensure_dashboard_shift_open(ctx.garden_name, ctx.shift_date, ctx.shift_hours)
+                store = get_default_store()
+                if hasattr(store, "update_absence_status"):
+                    store.update_absence_status(
+                        garden_name=ctx.garden_name,
+                        shift_date=ctx.shift_date,
+                        status="IN_PROGRESS",
+                    )
+
                 if stub_mode:
                     invite_text = (
                         f"היי {ctx.candidate_name}! נשמח לעזרתך ב{ctx.garden_name} "
@@ -1109,10 +1112,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    set_default_store(LiveDataStore(json_path="data/app_state.json", auto_load=True))
     port = 8000
     server = HTTPServer(("127.0.0.1", port), DashboardHandler)
     url = f"http://127.0.0.1:{port}"
-    print(f"Dashboard is running at: {url}")
+    print(f"Developer Dashboard is running at: {url}")
     print("Press Ctrl+C in the terminal to stop the server.")
     threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
