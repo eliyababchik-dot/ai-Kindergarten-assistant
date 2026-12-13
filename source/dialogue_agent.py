@@ -91,9 +91,12 @@ def _get_llm_client() -> OpenAI:
     return client
 
 
-def _clean_model_output(text: str) -> str:
+def _clean_model_output(text: Optional[str]) -> str:
     """Strip optional reasoning blocks (<think>...</think>) returned by local models."""
+    if not text:
+        return ""
     cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    cleaned = re.sub(r"<think>.*", "", cleaned, flags=re.DOTALL)
     return cleaned.strip()
 
 
@@ -565,20 +568,63 @@ def confirm_arrival_dialogue(
         if parsed_schema is None:
             raw_text = _clean_model_output(getattr(choice.message, "content", "") or "")
             parsed_schema = _parse_pydantic_from_raw(raw_text)
-    except Exception:
-        # Safe Local Fallback: use client.chat.completions.create for Ollama/runners without .parse support
-        response = client.chat.completions.create(
-            model=target_model,
-            messages=messages,
-            temperature=0.0,
-            seed=42,
-            max_tokens=80,
-            logprobs=True,
-            top_logprobs=3,
+    except Exception as primary_err:
+        err_msg = str(primary_err).lower()
+        unsupported_params = (
+            getattr(primary_err, "status_code", None) == 400
+            or any(
+                p in err_msg
+                for p in ("logprobs", "top_logprobs", "seed", "unknown name", "invalid_argument")
+            )
         )
-        choice = response.choices[0]
-        raw_text = _clean_model_output(getattr(choice.message, "content", "") or "")
-        parsed_schema = _parse_pydantic_from_raw(raw_text)
+
+        if unsupported_params:
+            # Gemini / OpenAI-compatible endpoints that reject seed/logprobs/top_logprobs
+            try:
+                response = client.chat.completions.parse(
+                    model=target_model,
+                    messages=messages,
+                    response_format=ReplyExtractionSchema,
+                    temperature=0.0,
+                    max_tokens=512,
+                )
+                choice = response.choices[0]
+                parsed_schema = getattr(choice.message, "parsed", None)
+                if parsed_schema is None:
+                    raw_text = _clean_model_output(getattr(choice.message, "content", "") or "")
+                    parsed_schema = _parse_pydantic_from_raw(raw_text)
+            except Exception:
+                response = client.chat.completions.create(
+                    model=target_model,
+                    messages=messages,
+                    temperature=0.0,
+                    max_tokens=512,
+                )
+                choice = response.choices[0]
+                raw_text = _clean_model_output(getattr(choice.message, "content", "") or "")
+                parsed_schema = _parse_pydantic_from_raw(raw_text)
+        else:
+            # Safe Local Fallback: use client.chat.completions.create for Ollama/runners without .parse support
+            try:
+                response = client.chat.completions.create(
+                    model=target_model,
+                    messages=messages,
+                    temperature=0.0,
+                    seed=42,
+                    max_tokens=80,
+                    logprobs=True,
+                    top_logprobs=3,
+                )
+            except Exception:
+                response = client.chat.completions.create(
+                    model=target_model,
+                    messages=messages,
+                    temperature=0.0,
+                    max_tokens=512,
+                )
+            choice = response.choices[0]
+            raw_text = _clean_model_output(getattr(choice.message, "content", "") or "")
+            parsed_schema = _parse_pydantic_from_raw(raw_text)
 
     if usage_out is not None:
         usage_out.update(_extract_token_usage(response))
@@ -611,11 +657,11 @@ def _enforce_deterministic_constraints(
 ) -> ExtractedConstraints:
     """Apply deterministic guardrails and validation rules to extracted constraints.
 
-    1. Validates arrival_time against regex r"^(\d{1,2}):(\d{2})$":
-       - Normalizes single-digit hours (e.g. "8:30" -> "08:30").
-       - Resets invalid/non-time strings (or out-of-range times) to None.
-    2. Enforces deterministic business rule:
-       - If arrival_time is not None and willingness == "CONFIRMED",
+1. Validates arrival_time against regex r"^(\d{1,2}):(\d{2})$":
+  - Normalizes single-digit hours (e.g. "8:30" -> "08:30").
+  - Resets invalid/non-time strings (or out-of-range times) to None.
+2. Enforces deterministic business rule:
+  - If arrival_time is not None and willingness == "CONFIRMED",
          automatically overrides willingness = "CONDITIONAL" so the model
          cannot violate the late-arrival rule through instruction non-compliance.
     """
