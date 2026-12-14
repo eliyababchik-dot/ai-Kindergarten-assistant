@@ -12,6 +12,13 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    from source.database import DatabaseGateway
+    from source.models import AbsenceRequest, GardenDistance, Substitute
+except ImportError:
+    from .database import DatabaseGateway
+    from .models import AbsenceRequest, GardenDistance, Substitute
+
 
 GARDEN_ALIASES: Dict[str, str] = {
     "gan shaked": "גן שקד",
@@ -244,8 +251,28 @@ DEFAULT_SHIFTS: List[Dict[str, Any]] = [
 class LiveDataStore:
     """In-memory and optional JSON-backed store for kindergartens, substitutes, distances, absences, shifts, outreach threads, and escalations."""
 
-    def __init__(self, json_path: Optional[str] = None, auto_load: bool = True) -> None:
+    def __init__(
+        self,
+        json_path: Optional[str] = None,
+        auto_load: bool = True,
+        db_path: Optional[str] = None,
+    ) -> None:
         self.json_path: Optional[str] = json_path
+        if db_path is not None:
+            self.db_path: str = db_path
+        elif json_path:
+            self.db_path = os.path.join(
+                os.path.dirname(os.path.abspath(json_path)), "substitutes.db"
+            )
+        else:
+            self.db_path = ":memory:"
+
+        if self.db_path != ":memory:":
+            db_parent = os.path.dirname(os.path.abspath(self.db_path))
+            if db_parent and not os.path.exists(db_parent):
+                os.makedirs(db_parent, exist_ok=True)
+
+        self.db = DatabaseGateway(self.db_path)
         self._last_mtime: Optional[float] = None
         self._kindergartens: Dict[str, Dict[str, Any]] = {}
         self._substitutes: List[Dict[str, Any]] = []
@@ -264,6 +291,7 @@ class LiveDataStore:
             self.load_from_json(json_path)
         else:
             self.reset()
+        self._sync_reference_data_to_db()
 
     def reload_if_changed(self) -> None:
         """Reload state from JSON if another local process updated the file."""
@@ -299,6 +327,94 @@ class LiveDataStore:
         """Persist current state to disk if a JSON file path is configured."""
         if self.json_path:
             self.save_to_json(self.json_path)
+
+    def _sync_reference_data_to_db(self) -> None:
+        """Sync substitutes and garden distances into SQLite when substitutes table is empty."""
+        conn = self.db.get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM substitutes")
+        count = cursor.fetchone()[0]
+        if self.db.db_path != ":memory:":
+            conn.close()
+
+        if count > 0:
+            return
+
+        for sub in self._substitutes:
+            sub_id = sub.get("substitute_id")
+            self.db.save_substitute(
+                Substitute(
+                    id=int(sub_id) if sub_id is not None else None,
+                    first_name=sub.get("first_name", ""),
+                    last_name=sub.get("last_name", ""),
+                    city=sub.get("city", ""),
+                    neighborhood=sub.get("neighborhood", ""),
+                    age=int(sub.get("age", 0) or 0),
+                    experience_years=int(sub.get("experience_years", 0) or 0),
+                    certifications=list(sub.get("certifications", [])),
+                    phone_number=sub.get("phone_number", ""),
+                    available_days=list(sub.get("available_days", [])),
+                    available_start=sub.get("available_start") or "07:30",
+                    available_end=sub.get("available_end") or "15:00",
+                )
+            )
+
+        distances = [
+            GardenDistance(
+                substitute_id=int(dist["substitute_id"]),
+                garden_name=dist["garden_name"],
+                distance_km=float(dist["distance_km"]),
+            )
+            for dist in self._garden_distances
+        ]
+        if distances:
+            self.db.save_distances(distances)
+
+    def _mirror_assignment_to_db(
+        self,
+        garden_name: str,
+        shift_date: str,
+        shift_hours: str,
+        candidate_name: str,
+    ) -> None:
+        """Mirror a shift assignment into the SQLite absences table."""
+        sub = self.get_substitute(candidate_name)
+        if not sub or sub.get("substitute_id") is None:
+            return
+        substitute_id = int(sub["substitute_id"])
+
+        search_names = self.db.GARDEN_ALIASES.get(
+            garden_name.strip().lower(), [garden_name]
+        )
+        placeholders = ",".join(["?"] * len(search_names))
+        conn = self.db.get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            f"""
+            SELECT id FROM absences
+            WHERE garden_name IN ({placeholders}) AND date = ? AND status != 'FILLED'
+            ORDER BY id DESC LIMIT 1
+            """,
+            tuple(search_names) + (shift_date,),
+        )
+        row = cursor.fetchone()
+        if self.db.db_path != ":memory:":
+            conn.close()
+
+        if row is not None:
+            absence_id = int(row["id"])
+        else:
+            start_t, _, end_t = (shift_hours or "08:00-14:00").partition("-")
+            absence_id = self.db.create_absence(
+                AbsenceRequest(
+                    garden_name=garden_name,
+                    date=shift_date,
+                    start_time=(start_t or "08:00").strip(),
+                    end_time=(end_t or "14:00").strip(),
+                    status="OPEN",
+                )
+            )
+        self.db.update_assignment(absence_id, substitute_id, status="FILLED")
 
     def save_to_json(self, path: Optional[str] = None) -> None:
         """Serialize the current store state to a UTF-8 JSON file."""
@@ -459,6 +575,12 @@ class LiveDataStore:
                 if available_end:
                     sub["available_end"] = available_end.strip()
                 self._persist_if_configured()
+                self.db.update_substitute_schedule(
+                    substitute_id=int(substitute_id),
+                    available_days=cleaned_days,
+                    available_start=sub.get("available_start"),
+                    available_end=sub.get("available_end"),
+                )
                 return copy.deepcopy(sub)
         raise KeyError(f"לא נמצאה סייעת עם מזהה {substitute_id}.")
 
@@ -568,6 +690,12 @@ class LiveDataStore:
         shift["assigned_candidate"] = candidate_name.strip()
         shift["arrival_time"] = arrival_time
         self._persist_if_configured()
+        self._mirror_assignment_to_db(
+            garden_name=canonical_garden,
+            shift_date=clean_date,
+            shift_hours=shift.get("shift_hours", "08:00-14:00"),
+            candidate_name=candidate_name.strip(),
+        )
         return True, copy.deepcopy(shift)
 
     # ------------------------------------------------------------------
@@ -664,6 +792,18 @@ class LiveDataStore:
         }
         self._absences.append(record)
         self._persist_if_configured()
+        self.db.create_absence(
+            AbsenceRequest(
+                garden_name=canonical_garden,
+                date=clean_date,
+                start_time=norm_start,
+                end_time=norm_end,
+                status="OPEN",
+                requirements=list(requirements or []),
+                absent_staff_member=(absent_staff_member or "").strip(),
+                notes=(notes or "").strip(),
+            )
+        )
         return copy.deepcopy(record)
 
     def save_absence_ranking(
@@ -792,6 +932,11 @@ class LiveDataStore:
             "candidate_phone": candidate_phone.strip(),
             "score": float(score),
             "status": "SENT",  # SENT | PENDING | QUESTION_ANSWERED | CONFIRMED_ASSIGNED | DECLINED | CLOSED_FILLED | ESCALATED
+            "extracted_status": "SENT",
+            "arrival_time": None,
+            "delay_minutes": 0,
+            "confidence": None,
+            "extraction_notes": "",
             "messages": [
                 {
                     "sender": "bot",
@@ -828,8 +973,9 @@ class LiveDataStore:
         sender: str,
         text: str,
         new_status: Optional[str] = None,
+        extracted_constraints: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
-        """Append a message ('candidate' or 'bot') to an outreach thread and optionally update status."""
+        """Append a message ('candidate' or 'bot') to an outreach thread and optionally update status/constraints."""
         self.reload_if_changed()
         now_iso = datetime.datetime.now().isoformat(timespec="seconds")
         for t in self._outreach_threads:
@@ -843,6 +989,21 @@ class LiveDataStore:
                 )
                 if new_status:
                     t["status"] = new_status
+                if extracted_constraints:
+                    if "willingness" in extracted_constraints:
+                        t["extracted_status"] = extracted_constraints["willingness"]
+                    elif "extracted_status" in extracted_constraints:
+                        t["extracted_status"] = extracted_constraints["extracted_status"]
+                    if "arrival_time" in extracted_constraints:
+                        t["arrival_time"] = extracted_constraints["arrival_time"]
+                    if "delay_minutes" in extracted_constraints and extracted_constraints["delay_minutes"] is not None:
+                        t["delay_minutes"] = int(extracted_constraints["delay_minutes"])
+                    if "confidence" in extracted_constraints:
+                        t["confidence"] = extracted_constraints["confidence"]
+                    if "notes" in extracted_constraints:
+                        t["extraction_notes"] = extracted_constraints["notes"] or ""
+                    elif "extraction_notes" in extracted_constraints:
+                        t["extraction_notes"] = extracted_constraints["extraction_notes"] or ""
                 t["updated_at"] = now_iso
                 self._persist_if_configured()
                 return copy.deepcopy(t)

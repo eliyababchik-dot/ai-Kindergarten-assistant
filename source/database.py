@@ -33,6 +33,8 @@ class DatabaseGateway:
         "גן שקד": ["Gan Shaked", "גן שקד"],
         "gan rimon": ["Gan Rimon", "גן רימון"],
         "גן רימון": ["Gan Rimon", "גן רימון"],
+        "gan alon": ["Gan Alon", "גן אלון"],
+        "גן אלון": ["Gan Alon", "גן אלון"],
     }
 
     HEBREW_WEEKDAYS = {
@@ -75,9 +77,22 @@ class DatabaseGateway:
             experience_years INTEGER NOT NULL,
             certifications TEXT,
             phone_number TEXT DEFAULT '',
-            available_days TEXT
+            available_days TEXT,
+            available_start TEXT DEFAULT '07:30',
+            available_end TEXT DEFAULT '15:00'
         )
         """)
+
+        cursor.execute("PRAGMA table_info(substitutes)")
+        existing_columns = {row[1] for row in cursor.fetchall()}
+        if "available_start" not in existing_columns:
+            cursor.execute(
+                "ALTER TABLE substitutes ADD COLUMN available_start TEXT DEFAULT '07:30'"
+            )
+        if "available_end" not in existing_columns:
+            cursor.execute(
+                "ALTER TABLE substitutes ADD COLUMN available_end TEXT DEFAULT '15:00'"
+            )
 
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS substitute_distances (
@@ -122,33 +137,78 @@ class DatabaseGateway:
 
         certs_json = json.dumps(substitute.certifications, ensure_ascii=False)
         days_json = json.dumps(substitute.available_days, ensure_ascii=False)
+        avail_start = substitute.available_start or "07:30"
+        avail_end = substitute.available_end or "15:00"
 
+        columns = [
+            "first_name",
+            "last_name",
+            "city",
+            "neighborhood",
+            "age",
+            "experience_years",
+            "certifications",
+            "phone_number",
+            "available_days",
+            "available_start",
+            "available_end",
+        ]
+        values = [
+            substitute.first_name,
+            substitute.last_name,
+            substitute.city,
+            substitute.neighborhood,
+            substitute.age,
+            substitute.experience_years,
+            certs_json,
+            substitute.phone_number,
+            days_json,
+            avail_start,
+            avail_end,
+        ]
+        if substitute.id is not None:
+            columns.insert(0, "id")
+            values.insert(0, int(substitute.id))
+
+        placeholders = ", ".join(["?"] * len(columns))
         cursor.execute(
-            """
-            INSERT INTO substitutes (
-                first_name, last_name, city, neighborhood, age,
-                experience_years, certifications, phone_number, available_days
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                substitute.first_name,
-                substitute.last_name,
-                substitute.city,
-                substitute.neighborhood,
-                substitute.age,
-                substitute.experience_years,
-                certs_json,
-                substitute.phone_number,
-                days_json,
-            ),
+            f"INSERT INTO substitutes ({', '.join(columns)}) VALUES ({placeholders})",
+            tuple(values),
         )
-        sub_id = cursor.lastrowid
+        sub_id = int(substitute.id) if substitute.id is not None else cursor.lastrowid
         substitute.id = sub_id
         conn.commit()
         if self.db_path != ":memory:":
             conn.close()
         return sub_id
+
+    def update_substitute_schedule(
+        self,
+        substitute_id: int,
+        available_days: List[str],
+        available_start: Optional[str] = None,
+        available_end: Optional[str] = None,
+    ) -> None:
+        """Update a substitute's working days and optional availability hours in SQLite."""
+        set_clauses = ["available_days = ?"]
+        params: list = [json.dumps(available_days, ensure_ascii=False)]
+        if available_start and available_start.strip():
+            set_clauses.append("available_start = ?")
+            params.append(available_start.strip())
+        if available_end and available_end.strip():
+            set_clauses.append("available_end = ?")
+            params.append(available_end.strip())
+        params.append(int(substitute_id))
+
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            f"UPDATE substitutes SET {', '.join(set_clauses)} WHERE id = ?",
+            tuple(params),
+        )
+        conn.commit()
+        if self.db_path != ":memory:":
+            conn.close()
 
     def save_distances(self, distances: List[GardenDistance]) -> None:
         records = [
@@ -207,7 +267,11 @@ class DatabaseGateway:
         return absence_id
 
     def get_candidates_for_garden(
-        self, garden_name: str, target_date: str
+        self,
+        garden_name: str,
+        target_date: str,
+        start_time: Optional[str] = None,
+        end_time: Optional[str] = None,
     ) -> List[CandidateMatch]:
         normalized_name = garden_name.strip().lower()
         search_names = self.GARDEN_ALIASES.get(normalized_name, [garden_name])
@@ -219,10 +283,17 @@ class DatabaseGateway:
         except ValueError:
             target_weekday = None
 
+        time_filter_sql = ""
+        params = list(search_names) + [target_date, target_date]
+        if start_time and start_time.strip() and end_time and end_time.strip():
+            time_filter_sql = "\n          AND s.available_start <= ? AND s.available_end >= ?"
+            params.extend([start_time.strip(), end_time.strip()])
+
         query = f"""
         SELECT
             s.id, s.first_name, s.last_name, s.city, s.neighborhood,
             s.experience_years, s.certifications, s.phone_number, s.available_days,
+            s.available_start, s.available_end,
             MIN(d.distance_km) AS distance_km
         FROM substitutes s
         JOIN substitute_distances d ON s.id = d.substitute_id
@@ -234,10 +305,9 @@ class DatabaseGateway:
           AND s.id NOT IN (
               SELECT substitute_id FROM substitute_availability
               WHERE date = ? AND is_available = 0
-          )
+          ){time_filter_sql}
         GROUP BY s.id
         """
-        params = list(search_names) + [target_date, target_date]
 
         conn = self.get_connection()
         cursor = conn.cursor()
@@ -274,6 +344,8 @@ class DatabaseGateway:
                     certifications=certs,
                     distance_km=float(row["distance_km"]),
                     phone_number=row["phone_number"] or "",
+                    available_start=row["available_start"] or "07:30",
+                    available_end=row["available_end"] or "15:00",
                 )
             )
 
@@ -290,7 +362,7 @@ class DatabaseGateway:
             """
             UPDATE absences
             SET status = ?, assigned_substitute_id = ?
-            WHERE id = ?
+            WHERE id = ? AND status != 'FILLED'
             """,
             (status, substitute_id, absence_id),
         )

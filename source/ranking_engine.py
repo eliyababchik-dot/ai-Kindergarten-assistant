@@ -44,22 +44,38 @@ class HeuristicRankingEngine:
         """
         self.weights = weights or ScoringWeights()
 
+    @staticmethod
+    def _count_matching_certifications(
+        candidate: CandidateMatch, requirements: Optional[List[str]]
+    ) -> int:
+        """Count how many required certifications match the candidate's certifications."""
+        if not requirements:
+            return 0
+        cand_certs = {
+            c.strip() for c in (candidate.certifications or []) if c and c.strip()
+        }
+        return sum(1 for req in requirements if req and req.strip() in cand_certs)
+
     def calculate_score(
         self,
         candidate: CandidateMatch,
         constraint: Optional[CandidateConstraint] = None,
+        requirements: Optional[List[str]] = None,
     ) -> float:
         """Calculate the numerical heuristic score for a single candidate.
 
-        Combines positive contributions from experience with penalties for commute
-        distance, as well as any operational delays extracted during dialogue.
+        Combines positive contributions from experience and certification matches
+        with penalties for commute distance and any operational delays extracted
+        during dialogue.
 
-        Formula (from setup_db.py):
-            Score = (experience * W_exp) - (distance_km * W_dist) - (delay_min * W_delay)
+        Formula:
+            Score = (experience * W_exp) - (distance_km * W_dist)
+                    - (delay_min * W_delay) + (matched_certs * W_cert)
 
         Args:
-            candidate: CandidateMatch containing experience and distance attributes.
+            candidate: CandidateMatch containing experience, certifications, and distance.
             constraint: Optional CandidateConstraint extracted from WhatsApp dialogue.
+            requirements: Optional list of required certifications for the absence.
 
         Returns:
             Computed numerical score (higher is better).
@@ -71,7 +87,10 @@ class HeuristicRankingEngine:
         if constraint and constraint.delay_minutes > 0:
             delay_penalty = constraint.delay_minutes * self.weights.delay_penalty_per_minute
 
-        raw_score = (exp_points - dist_penalty - delay_penalty) + self.weights.base_score
+        matched_certs = self._count_matching_certifications(candidate, requirements)
+        cert_bonus = matched_certs * self.weights.certification_match_bonus
+
+        raw_score = (exp_points - dist_penalty - delay_penalty + cert_bonus) + self.weights.base_score
         return round(raw_score, 2)
 
     def rank_candidates(
@@ -104,7 +123,12 @@ class HeuristicRankingEngine:
             if cand_constraint and not cand_constraint.is_available:
                 continue
 
-            score = self.calculate_score(candidate, cand_constraint)
+            score = self.calculate_score(
+                candidate, cand_constraint, requirements=request.requirements
+            )
+            matched_certs = self._count_matching_certifications(
+                candidate, request.requirements
+            )
             breakdown = {
                 "experience_points": candidate.experience_years * self.weights.experience_weight,
                 "distance_penalty": candidate.distance_km * self.weights.distance_penalty_weight,
@@ -113,6 +137,7 @@ class HeuristicRankingEngine:
                     if cand_constraint and cand_constraint.delay_minutes > 0
                     else 0.0
                 ),
+                "certification_bonus": matched_certs * self.weights.certification_match_bonus,
             }
             scored_candidates.append((candidate, score, breakdown))
 

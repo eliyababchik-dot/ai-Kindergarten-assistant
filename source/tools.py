@@ -13,10 +13,14 @@ from typing import Any, Callable, Dict, List, Optional
 
 try:
     from source import data_store
-    from source.models import AbsenceRequest
+    from source.database import DatabaseGateway
+    from source.models import AbsenceRequest, CandidateConstraint, CandidateMatch
+    from source.ranking_engine import HeuristicRankingEngine
 except (ImportError, ModuleNotFoundError):  # pragma: no cover
     import data_store  # type: ignore
-    from models import AbsenceRequest  # type: ignore
+    from database import DatabaseGateway  # type: ignore
+    from models import AbsenceRequest, CandidateConstraint, CandidateMatch  # type: ignore
+    from ranking_engine import HeuristicRankingEngine  # type: ignore
 
 
 _TIME_PATTERN = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -86,6 +90,343 @@ def report_staff_absence(
     return {
         "absence": record,
         "model": domain_obj,
+    }
+
+
+def _sync_store_availability_to_db(store: Any) -> None:
+    """Ensure store.db reflects current working days and hours in LiveDataStore."""
+    if not hasattr(store, "db"):
+        return
+    for sub in store.list_substitutes():
+        sub_id = sub.get("substitute_id")
+        if sub_id is None:
+            continue
+        store.db.update_substitute_schedule(
+            substitute_id=int(sub_id),
+            available_days=list(sub.get("available_days", [])),
+            available_start=sub.get("available_start") or "07:30",
+            available_end=sub.get("available_end") or "15:00",
+        )
+
+
+def _explain_exclusion_reason(
+    sub: Dict[str, Any],
+    canonical_garden: str,
+    clean_date: str,
+    day_of_week: str,
+    norm_start: str,
+    norm_end: str,
+    assigned_on_date: Dict[str, str],
+    subs_with_distance: set,
+) -> str:
+    """Return a clear Hebrew reason explaining why a substitute was filtered out."""
+    sub_id = int(sub["substitute_id"])
+    full_name = (
+        sub.get("full_name")
+        or f"{sub.get('first_name', '')} {sub.get('last_name', '')}".strip()
+    )
+    if full_name in assigned_on_date:
+        return f"כבר משובצת ביום זה ב{assigned_on_date[full_name]}"
+
+    avail_days = sub.get("available_days") or []
+    if day_of_week not in avail_days:
+        return f"אינה עובדת ביום {day_of_week}"
+
+    avail_start = (sub.get("available_start") or "07:30").strip()
+    avail_end = (sub.get("available_end") or "15:00").strip()
+    if avail_start > norm_start or avail_end < norm_end:
+        return (
+            f"שעות המשמרת ({norm_start}-{norm_end}) חורגות משעות הזמינות "
+            f"({avail_start}-{avail_end})"
+        )
+
+    if sub_id not in subs_with_distance:
+        return f"אין נתוני מרחק עבור {canonical_garden}"
+
+    return f"אינה זמינה בתאריך {clean_date}"
+
+
+def rank_candidates_for_absence(
+    garden_name: str,
+    shift_date: str,
+    start_time: str = "08:00",
+    end_time: str = "14:00",
+    requirements: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Run Stage 3 SQL availability filtering and heuristic ranking for an absence."""
+    store = data_store.get_default_store()
+    store.reload_if_changed()
+
+    canonical_garden = store.resolve_garden_name(garden_name)
+    if not canonical_garden or store.get_garden(canonical_garden) is None:
+        raise ValueError(f"הגן '{garden_name}' לא נמצא במערכת.")
+
+    clean_date = (shift_date or "").strip()
+    try:
+        parsed_date = datetime.date.fromisoformat(clean_date)
+    except ValueError as exc:
+        raise ValueError(
+            "פורמט תאריך לא תקין. יש להזין תאריך בפורמט YYYY-MM-DD."
+        ) from exc
+
+    day_of_week = DatabaseGateway.HEBREW_WEEKDAYS[parsed_date.weekday()]
+
+    norm_start = _normalize_arrival_time(start_time)
+    norm_end = _normalize_arrival_time(end_time)
+    if not norm_start or not norm_end:
+        raise ValueError("יש להזין שעת התחלה ושעת סיום בפורמט HH:MM.")
+    if norm_start >= norm_end:
+        raise ValueError("שעת הסיום חייבת להיות מאוחרת משעת ההתחלה.")
+
+    _sync_store_availability_to_db(store)
+
+    assigned_on_date: Dict[str, str] = {}
+    for shift in store.list_shifts():
+        if (
+            shift.get("shift_date") == clean_date
+            and shift.get("status") == "ASSIGNED"
+            and shift.get("assigned_candidate")
+        ):
+            assigned_on_date[str(shift["assigned_candidate"]).strip()] = str(
+                shift.get("garden_name", "")
+            )
+
+    sql_candidates = store.db.get_candidates_for_garden(
+        canonical_garden,
+        clean_date,
+        start_time=norm_start,
+        end_time=norm_end,
+    )
+    eligible_matches = [
+        cand
+        for cand in sql_candidates
+        if f"{cand.first_name} {cand.last_name}".strip() not in assigned_on_date
+    ]
+    eligible_ids = {cand.substitute_id for cand in eligible_matches}
+
+    garden_aliases = set(
+        DatabaseGateway.GARDEN_ALIASES.get(
+            canonical_garden.strip().lower(), [canonical_garden]
+        )
+    )
+    subs_with_distance = {
+        int(dist["substitute_id"])
+        for dist in store.list_garden_distances()
+        if dist.get("garden_name") in garden_aliases
+    }
+
+    excluded_candidates: List[Dict[str, Any]] = []
+    for sub in store.list_substitutes():
+        sub_id = sub.get("substitute_id")
+        if sub_id is None or int(sub_id) in eligible_ids:
+            continue
+        full_name = (
+            sub.get("full_name")
+            or f"{sub.get('first_name', '')} {sub.get('last_name', '')}".strip()
+        )
+        reason = _explain_exclusion_reason(
+            sub=sub,
+            canonical_garden=canonical_garden,
+            clean_date=clean_date,
+            day_of_week=day_of_week,
+            norm_start=norm_start,
+            norm_end=norm_end,
+            assigned_on_date=assigned_on_date,
+            subs_with_distance=subs_with_distance,
+        )
+        excluded_candidates.append(
+            {"candidate_name": full_name, "reason": reason}
+        )
+
+    req_list = [r.strip() for r in (requirements or []) if r and r.strip()]
+    absence_req = AbsenceRequest(
+        garden_name=canonical_garden,
+        date=clean_date,
+        start_time=norm_start,
+        end_time=norm_end,
+        requirements=req_list,
+    )
+    ranked_objs = HeuristicRankingEngine().rank_candidates(
+        eligible_matches, absence_req
+    )
+
+    ranked_candidates: List[Dict[str, Any]] = []
+    for ranked in ranked_objs:
+        cand = ranked.candidate
+        full_name = f"{cand.first_name} {cand.last_name}".strip()
+        exp_score = round(float(ranked.breakdown.get("experience_points", 0.0)), 2)
+        dist_pen = round(float(ranked.breakdown.get("distance_penalty", 0.0)), 2)
+        cert_bonus = round(float(ranked.breakdown.get("certification_bonus", 0.0)), 2)
+        ranked_candidates.append(
+            {
+                "rank": ranked.rank,
+                "substitute_id": cand.substitute_id,
+                "full_name": full_name,
+                "phone_number": cand.phone_number,
+                "neighborhood": cand.neighborhood,
+                "distance_km": round(float(cand.distance_km), 2),
+                "experience_years": cand.experience_years,
+                "certifications": list(cand.certifications),
+                "score": round(float(ranked.score), 2),
+                "breakdown": {
+                    "experience_score": exp_score,
+                    "distance_penalty": -dist_pen if dist_pen > 0 else 0.0,
+                    "certification_bonus": cert_bonus,
+                },
+            }
+        )
+
+    return {
+        "garden_name": canonical_garden,
+        "shift_date": clean_date,
+        "shift_hours": f"{norm_start}-{norm_end}",
+        "day_of_week": day_of_week,
+        "requirements": req_list,
+        "ranked_candidates": ranked_candidates,
+        "excluded_candidates": excluded_candidates,
+    }
+
+
+def rerank_confirmed_candidates(absence_code: str) -> Dict[str, Any]:
+    """Re-rank confirmed/conditional candidates for an absence accounting for delay penalties (MVP Stage 5)."""
+    clean_code = (absence_code or "").strip()
+    if not clean_code:
+        raise ValueError("נא לציין קוד קריאת היעדרות (absence_code).")
+
+    store = data_store.get_default_store()
+    store.reload_if_changed()
+
+    absence = next(
+        (
+            a
+            for a in store.list_absence_requests()
+            if str(a.get("ticket_code", "")).strip() == clean_code
+        ),
+        None,
+    )
+    if absence is None:
+        raise ValueError(f"קריאת היעדרות '{clean_code}' לא נמצאה במערכת.")
+
+    canonical_garden = store.resolve_garden_name(absence["garden_name"])
+    threads = store.list_outreach_threads(absence_code=clean_code)
+
+    subs_by_id: Dict[int, Dict[str, Any]] = {
+        int(sub["substitute_id"]): sub
+        for sub in store.list_substitutes()
+        if sub.get("substitute_id") is not None
+    }
+    garden_aliases = set(
+        DatabaseGateway.GARDEN_ALIASES.get(
+            canonical_garden.strip().lower(), [canonical_garden]
+        )
+    )
+    dist_by_sub_id: Dict[int, float] = {}
+    for dist in store.list_garden_distances():
+        if dist.get("garden_name") in garden_aliases and dist.get("substitute_id") is not None:
+            sid = int(dist["substitute_id"])
+            km = float(dist["distance_km"])
+            if sid not in dist_by_sub_id or km < dist_by_sub_id[sid]:
+                dist_by_sub_id[sid] = km
+
+    eligible_matches: List[CandidateMatch] = []
+    constraints: Dict[int, CandidateConstraint] = {}
+    thread_by_sub_id: Dict[int, Dict[str, Any]] = {}
+
+    for thread in threads:
+        t_status = thread.get("status")
+        ext_status = thread.get("extracted_status")
+        is_confirming = t_status == "CONFIRMED_ASSIGNED" or (
+            t_status in ("CONFIRMED_ASSIGNED", "SENT", "PENDING", "QUESTION_ANSWERED")
+            and ext_status in ("CONFIRMED", "CONDITIONAL")
+        )
+        if not is_confirming:
+            continue
+
+        sub_id = int(thread["substitute_id"])
+        if sub_id in thread_by_sub_id:
+            continue
+
+        sub = subs_by_id.get(sub_id)
+        if sub:
+            match = CandidateMatch(
+                substitute_id=sub_id,
+                first_name=sub.get("first_name", ""),
+                last_name=sub.get("last_name", ""),
+                city=sub.get("city", ""),
+                neighborhood=sub.get("neighborhood", ""),
+                experience_years=int(sub.get("experience_years", 0) or 0),
+                certifications=list(sub.get("certifications", [])),
+                distance_km=dist_by_sub_id.get(sub_id, 0.0),
+                phone_number=sub.get("phone_number", thread.get("candidate_phone", "")),
+                available_start=sub.get("available_start") or "07:30",
+                available_end=sub.get("available_end") or "15:00",
+            )
+        else:
+            parts = str(thread.get("candidate_name", "")).strip().split(None, 1)
+            match = CandidateMatch(
+                substitute_id=sub_id,
+                first_name=parts[0] if parts else "",
+                last_name=parts[1] if len(parts) > 1 else "",
+                city="",
+                neighborhood="",
+                experience_years=0,
+                certifications=[],
+                distance_km=dist_by_sub_id.get(sub_id, 0.0),
+                phone_number=str(thread.get("candidate_phone", "")),
+            )
+
+        delay_minutes = int(thread.get("delay_minutes") or 0)
+        eligible_matches.append(match)
+        constraints[sub_id] = CandidateConstraint(
+            substitute_id=sub_id,
+            delay_minutes=delay_minutes,
+            is_available=True,
+            notes=str(thread.get("extraction_notes") or ""),
+        )
+        thread_by_sub_id[sub_id] = thread
+
+    absence_req = AbsenceRequest(
+        garden_name=canonical_garden,
+        date=absence["date"],
+        start_time=absence["start_time"],
+        end_time=absence["end_time"],
+        absence_id=absence.get("absence_id"),
+        requirements=list(absence.get("requirements") or []),
+    )
+    ranked_objs = HeuristicRankingEngine().rank_candidates(
+        eligible_matches, absence_req, constraints=constraints
+    )
+
+    reranked_candidates: List[Dict[str, Any]] = []
+    for ranked in ranked_objs:
+        cand = ranked.candidate
+        t_rec = thread_by_sub_id[cand.substitute_id]
+        exp_score = round(float(ranked.breakdown.get("experience_points", 0.0)), 2)
+        dist_pen = round(float(ranked.breakdown.get("distance_penalty", 0.0)), 2)
+        delay_pen = round(float(ranked.breakdown.get("delay_penalty", 0.0)), 2)
+        cert_bonus = round(float(ranked.breakdown.get("certification_bonus", 0.0)), 2)
+        reranked_candidates.append(
+            {
+                "rank": ranked.rank,
+                "substitute_id": cand.substitute_id,
+                "full_name": f"{cand.first_name} {cand.last_name}".strip(),
+                "arrival_time": t_rec.get("arrival_time"),
+                "delay_minutes": int(t_rec.get("delay_minutes") or 0),
+                "score": round(float(ranked.score), 2),
+                "breakdown": {
+                    "experience_score": exp_score,
+                    "distance_penalty": -dist_pen if dist_pen > 0 else 0.0,
+                    "delay_penalty": -delay_pen if delay_pen > 0 else 0.0,
+                    "certification_bonus": cert_bonus,
+                },
+            }
+        )
+
+    return {
+        "absence_code": clean_code,
+        "garden_name": canonical_garden,
+        "shift_date": absence["date"],
+        "reranked_candidates": reranked_candidates,
     }
 
 
@@ -738,6 +1079,8 @@ INTENT_CLASSIFICATION_TOOLS: List[Dict[str, Any]] = [
 __all__ = [
     "MAX_AUTO_APPROVE_DELAY_MINUTES",
     "report_staff_absence",
+    "rank_candidates_for_absence",
+    "rerank_confirmed_candidates",
     "get_garden_info",
     "get_shift_status",
     "check_shift_eligibility",

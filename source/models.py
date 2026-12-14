@@ -32,6 +32,8 @@ class Substitute:
     phone_number: str
     available_days: List[str]
     id: Optional[int] = None
+    available_start: str = "07:30"
+    available_end: str = "15:00"
 
 
 @dataclass
@@ -75,6 +77,8 @@ class CandidateMatch:
     certifications: List[str]
     distance_km: float
     phone_number: str = ""
+    available_start: str = "07:30"
+    available_end: str = "15:00"
 
 
 @dataclass
@@ -85,6 +89,7 @@ class ScoringWeights:
     distance_penalty_weight: float = 2.0
     delay_penalty_per_minute: float = 0.5
     base_score: float = 0.0
+    certification_match_bonus: float = 15.0
 
 
 @dataclass

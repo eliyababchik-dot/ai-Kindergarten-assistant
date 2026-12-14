@@ -23,6 +23,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 try:
     from source import data_store
+    from source.dialogue_agent import generate_tool_aware_reply
+    from source.special_classifier import is_unambiguous_confirmation
+    from source.substitute_dialogue import (
+        DialogueContext,
+        DialogueServiceError,
+        ExtractedConstraints,
+        classify_substitute_reply,
+        draft_shift_invitation,
+        reply_to_substitute_question,
+    )
     from source.tools import (
         assign_substitute_to_shift,
         check_shift_eligibility,
@@ -33,6 +43,16 @@ try:
     )
 except (ImportError, ModuleNotFoundError):  # pragma: no cover
     import data_store  # type: ignore
+    from dialogue_agent import generate_tool_aware_reply  # type: ignore
+    from special_classifier import is_unambiguous_confirmation  # type: ignore
+    from substitute_dialogue import (  # type: ignore
+        DialogueContext,
+        DialogueServiceError,
+        ExtractedConstraints,
+        classify_substitute_reply,
+        draft_shift_invitation,
+        reply_to_substitute_question,
+    )
     from tools import (  # type: ignore
         assign_substitute_to_shift,
         check_shift_eligibility,
@@ -67,6 +87,58 @@ def compose_initial_outreach_message(
     )
 
 
+def _should_use_llm(use_llm: Optional[bool]) -> bool:
+    """Resolve whether live LLM dialogue is enabled for outreach calls."""
+    if use_llm is not None:
+        return bool(use_llm)
+    return os.getenv("OUTREACH_USE_LLM", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def _build_dialogue_context(
+    candidate_name: str,
+    garden_name: str,
+    shift_date: str,
+    shift_hours: str,
+    candidate_phone: str = "",
+    messages: Optional[List[Dict[str, Any]]] = None,
+) -> DialogueContext:
+    """Construct a multi-turn DialogueContext from an outreach thread record."""
+    chat_history = [
+        {
+            "role": "assistant" if m.get("sender") == "bot" else "user",
+            "content": m.get("text", ""),
+        }
+        for m in (messages or [])
+        if m.get("text")
+    ]
+    return DialogueContext(
+        candidate_name=candidate_name,
+        garden_name=garden_name,
+        shift_date=shift_date,
+        shift_hours=shift_hours,
+        candidate_phone=candidate_phone,
+        chat_history=chat_history,
+    )
+
+
+def _constraints_payload(
+    constraints: ExtractedConstraints, delay_minutes: int = 0
+) -> Dict[str, Any]:
+    """Convert ExtractedConstraints into a dict for LiveDataStore thread persistence."""
+    return {
+        "willingness": constraints.willingness,
+        "arrival_time": constraints.arrival_time,
+        "delay_minutes": int(delay_minutes),
+        "confidence": constraints.confidence,
+        "notes": constraints.notes,
+    }
+
+
 def dispatch_absence_pipeline(
     garden_name: str,
     shift_date: str,
@@ -76,9 +148,11 @@ def dispatch_absence_pipeline(
     notes: str = "",
     requirements: Optional[List[str]] = None,
     top_k: int = TOP_K_OUTREACH,
+    use_llm: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Execute the full automated pipeline upon coordinator absence reporting."""
     store = data_store.get_default_store()
+    llm_enabled = _should_use_llm(use_llm)
 
     # Step 1: Open the absence request
     created = report_staff_absence(
@@ -125,6 +199,19 @@ def dispatch_absence_pipeline(
             shift_hours=absence["shift_hours"],
             notes=absence.get("notes", ""),
         )
+        if llm_enabled:
+            ctx = _build_dialogue_context(
+                candidate_name=cand["full_name"],
+                garden_name=canonical_garden,
+                shift_date=absence["date"],
+                shift_hours=absence["shift_hours"],
+                candidate_phone=cand["phone_number"],
+            )
+            try:
+                msg = draft_shift_invitation(ctx, stub_mode=False)
+            except DialogueServiceError:
+                pass
+
         thread = store.create_outreach_thread(
             absence_code=ticket_code,
             garden_name=canonical_garden,
@@ -157,65 +244,184 @@ def dispatch_absence_pipeline(
     }
 
 
-def _classify_hebrew_reply(reply_text: str) -> Tuple[str, Optional[str]]:
-    """Classify a candidate's Hebrew WhatsApp reply into (intent, arrival_time).
+def _fallback_classify_reply(reply_text: str) -> ExtractedConstraints:
+    """Deterministic Hebrew NLU fallback supporting negations, hesitations, and spoken times."""
+    clean = (reply_text or "").strip()
+    norm = re.sub(r"[\.!,\?\s]+$", "", clean)
 
-    Returns one of:
-    - ('DECLINED', None)
-    - ('QUESTION', None)
-    - ('CONDITIONAL', 'HH:MM')
-    - ('CONFIRMED', None)
-    - ('PENDING', None)
-    """
-    text = (reply_text or "").strip()
-    lower = text.lower()
-
+    exact_declines = {
+        "לא",
+        "ממש לא",
+        "לא תודה",
+        "לא, תודה",
+        "שלילי",
+        "אוותר",
+        "מוותרת",
+    }
     decline_markers = (
         "לא יכולה",
+        "לא יכול",
         "לא אוכל",
         "לא פנויה",
+        "לא פנוי",
         "לא מתאים",
         "לא מסתדר",
         "לצערי לא",
+        "אי אפשר",
         "מוותרת",
+        "אוותר",
         "תפוסה",
         "חולה",
         "לא מגיעה",
+        "לא מגיע",
+        "לא אגיע",
         "לא רלוונטי",
     )
-    if any(m in lower for m in decline_markers) or lower in ("לא", "לא.", "לא!"):
-        return "DECLINED", None
-
-    # Check if asking a question before confirming
-    question_markers = ("?", "איפה", "חניה", "חנייה", "כתובת", "שכר", "תעריף", "מי הגננת", "איזה גן", "כמה משלמים")
-    if any(q in text for q in question_markers):
-        return "QUESTION", None
-
-    # Check for conditional arrival time (e.g., "אגיע ב-08:15", "יכולה ב 8:20", "איחור עד 08:30")
-    time_match = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", text)
-    if time_match:
-        hh_mm = f"{int(time_match.group(1)):02d}:{time_match.group(2)}"
-        return "CONDITIONAL", hh_mm
-
-    # Check for positive confirmation
-    confirm_markers = (
-        "מאשרת",
-        "מגיעה",
-        "אגיע",
-        "כן",
-        "בטח",
-        "בשמחה",
-        "סגור",
-        "מתאים לי",
-        "אני פנויה",
-        "לוקחת",
-        "אין בעיה",
-        "מעולה",
+    negation_before_time = re.search(
+        r"(?:^|\s)לא\s+(?:ב-?\s*\d|אגיע|מגיעה|אספיק|אוכל)", clean
     )
-    if any(c in lower for c in confirm_markers):
-        return "CONFIRMED", None
+    if norm in exact_declines or any(m in clean for m in decline_markers) or negation_before_time:
+        return ExtractedConstraints(
+            willingness="DECLINED",
+            arrival_time=None,
+            notes="סירוב מפורש של הסייעת",
+            confidence=0.97,
+        )
 
-    return "PENDING", None
+    hesitation_markers = (
+        "?",
+        "לא יודע",
+        "לא בטוח",
+        "אולי",
+        "אבדוק",
+        "לבדוק",
+        "נראה לי",
+        "תלוי",
+        "אנסה",
+        "מנסה",
+    )
+    if not any(h in clean for h in hesitation_markers):
+        time_match = re.search(r"(?:^|[^\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)", clean)
+        if time_match:
+            hh_mm = f"{int(time_match.group(1)):02d}:{time_match.group(2)}"
+            return ExtractedConstraints(
+                willingness="CONDITIONAL",
+                arrival_time=hh_mm,
+                notes=f"התניית הגעה בשעה {hh_mm}",
+                confidence=0.95,
+            )
+
+        spoken_times = (
+            ("בשמונה וחצי", "08:30"),
+            ("ברבע לתשע", "08:45"),
+            ("בתשע וחצי", "09:30"),
+            ("בשמונה", "08:00"),
+            ("בתשע", "09:00"),
+            ("בעשר", "10:00"),
+            ("באחת עשרה", "11:00"),
+            ("בשתיים עשרה", "12:00"),
+            ("באחת", "13:00"),
+            ("בשתיים", "14:00"),
+            ("בשלוש", "15:00"),
+            ("בארבע", "16:00"),
+        )
+        for phrase, mapped_hhmm in spoken_times:
+            if phrase in clean:
+                return ExtractedConstraints(
+                    willingness="CONDITIONAL",
+                    arrival_time=mapped_hhmm,
+                    notes=f"התניית הגעה בשעה {mapped_hhmm}",
+                    confidence=0.92,
+                )
+
+    if is_unambiguous_confirmation(clean):
+        return ExtractedConstraints(
+            willingness="CONFIRMED",
+            arrival_time=None,
+            notes="אישור הגעה חד-משמעי בזמן",
+            confidence=0.98,
+        )
+
+    return ExtractedConstraints(
+        willingness="PENDING",
+        arrival_time=None,
+        notes="ממתין לאישור סופי",
+        confidence=0.92,
+    )
+
+
+def _is_question_or_inquiry(reply_text: str) -> bool:
+    """Return True if the message is a question or operational inquiry about the kindergarten."""
+    question_markers = (
+        "?",
+        "איפה",
+        "חניה",
+        "חנייה",
+        "כתובת",
+        "שכר",
+        "תעריף",
+        "מי הגננת",
+        "גננת",
+        "צוות",
+        "איזה גן",
+        "כמה משלמים",
+        "כמה",
+        "האם",
+        "אלרגי",
+        "בוטנים",
+        "הערות",
+        "פרטים",
+        "שעות",
+        "מיקרוגל",
+        "נסיעות",
+        "מתי",
+    )
+    return any(marker in reply_text for marker in question_markers)
+
+
+def _handle_question_deterministically(
+    candidate_name: str,
+    first_name: str,
+    garden_name: str,
+    shift_date: str,
+    clean_reply: str,
+) -> Tuple[str, str, str]:
+    """Answer known garden questions via get_garden_info or escalate unknown questions."""
+    lower_q = clean_reply.lower()
+    known_topics = (
+        "חניה",
+        "חנייה",
+        "כתובת",
+        "איפה",
+        "שכר",
+        "תעריף",
+        "גננת",
+        "צוות",
+        "אלרגי",
+        "בוטנים",
+        "הערות",
+        "פרטים",
+        "שעות",
+    )
+    if any(k in lower_q for k in known_topics):
+        garden_details = get_garden_info(garden_name)
+        reply = (
+            f"בשמחה {first_name}! הנה הפרטים הרלוונטיים:\n{garden_details}\n\n"
+            f"האם תרצי לאשר הגעה למשמרת?"
+        )
+        return reply, "QUESTION_ANSWERED", "QUESTION_ANSWERED"
+
+    esc_summary = escalate_question_to_coordinator(
+        candidate_name=candidate_name,
+        garden_name=garden_name,
+        shift_date=shift_date,
+        question=clean_reply,
+    )
+    esc_reply = (
+        f"העברתי את השאלה שלך לרכזת השיבוץ לבדיקה מהירה ({esc_summary.splitlines()[0]}). "
+        f"נחזור אלייך בהקדם!"
+    )
+    return esc_reply, "ESCALATED", "ESCALATED"
 
 
 def _close_competing_threads(
@@ -251,6 +457,7 @@ def _close_competing_threads(
 def process_candidate_whatsapp_reply(
     thread_id: str,
     reply_text: str,
+    use_llm: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Process an incoming WhatsApp reply from one of the contacted substitutes."""
     store = data_store.get_default_store()
@@ -262,11 +469,21 @@ def process_candidate_whatsapp_reply(
     if not clean_reply:
         raise ValueError("יש להזין תוכן הודעה מהסייעת.")
 
+    llm_enabled = _should_use_llm(use_llm)
     candidate_name = thread["candidate_name"]
     first_name = candidate_name.split()[0]
     garden_name = thread["garden_name"]
     shift_date = thread["shift_date"]
     absence_code = thread["absence_code"]
+
+    ctx = _build_dialogue_context(
+        candidate_name=candidate_name,
+        garden_name=garden_name,
+        shift_date=shift_date,
+        shift_hours=thread.get("shift_hours", ""),
+        candidate_phone=thread.get("candidate_phone", ""),
+        messages=thread.get("messages", []),
+    )
 
     # Record the candidate's incoming message
     store.append_outreach_message(thread_id=thread_id, sender="candidate", text=clean_reply)
@@ -292,7 +509,63 @@ def process_candidate_whatsapp_reply(
             "bot_reply": already_msg,
         }
 
-    intent, arrival_time = _classify_hebrew_reply(clean_reply)
+    if llm_enabled:
+        try:
+            constraints = classify_substitute_reply(
+                ctx,
+                clean_reply,
+                stub_mode=False,
+                use_special_classifier=True,
+            )
+        except DialogueServiceError:
+            constraints = _fallback_classify_reply(clean_reply)
+    else:
+        constraints = _fallback_classify_reply(clean_reply)
+        
+    from source.special_classifier import is_unambiguous_confirmation
+
+    if constraints.willingness == "CONDITIONAL" and not constraints.arrival_time:
+        constraints.willingness = "PENDING"
+    elif constraints.willingness == "CONFIRMED" and not is_unambiguous_confirmation(clean_reply):
+        constraints.willingness = "PENDING"
+    elif constraints.willingness == "CONDITIONAL" and "?" in clean_reply:
+        elig_preview = check_shift_eligibility(
+            candidate_name=candidate_name,
+            garden_name=garden_name,
+            shift_date=shift_date,
+            arrival_time=constraints.arrival_time,
+        )
+        if not elig_preview.get("requires_coordinator_approval"):
+            constraints.willingness = "PENDING"
+    ext_payload = _constraints_payload(constraints)
+
+    # Safety gate: low classification confidence escalates to coordinator instead of auto-assigning
+    if constraints.confidence is not None and constraints.confidence < 0.85:
+        esc_summary = escalate_question_to_coordinator(
+            candidate_name=candidate_name,
+            garden_name=garden_name,
+            shift_date=shift_date,
+            question=f"רמת ביטחון נמוכה בסיווג תשובה ({constraints.confidence:.2f}): {clean_reply}",
+        )
+        esc_reply = (
+            f"תודה {first_name}, העברתי את הודעתך לבדיקה מהירה של רכזת השיבוץ "
+            f"({esc_summary.splitlines()[0]}) ונחזור אלייך בהקדם!"
+        )
+        updated_thread = store.append_outreach_message(
+            thread_id=thread_id,
+            sender="bot",
+            text=esc_reply,
+            new_status="ESCALATED",
+            extracted_constraints=ext_payload,
+        )
+        return {
+            "action": "ESCALATED",
+            "thread": updated_thread,
+            "bot_reply": esc_reply,
+        }
+
+    intent = constraints.willingness
+    arrival_time = constraints.arrival_time
 
     # 1. Candidate declines
     if intent == "DECLINED":
@@ -302,6 +575,7 @@ def process_candidate_whatsapp_reply(
             sender="bot",
             text=decline_reply,
             new_status="DECLINED",
+            extracted_constraints=ext_payload,
         )
         return {
             "action": "DECLINED",
@@ -309,50 +583,7 @@ def process_candidate_whatsapp_reply(
             "bot_reply": decline_reply,
         }
 
-    # 2. Candidate asks an operational question before deciding
-    if intent == "QUESTION":
-        garden_details = get_garden_info(garden_name)
-        lower_q = clean_reply.lower()
-        if any(k in lower_q for k in ("חניה", "חנייה", "כתובת", "איפה", "שכר", "תעריף", "גננת", "פרטים")):
-            q_reply = (
-                f"בשמחה {first_name}! הנה הפרטים הרלוונטיים:\n{garden_details}\n\n"
-                f"האם תרצי לאשר הגעה למשמרת?"
-            )
-            updated_thread = store.append_outreach_message(
-                thread_id=thread_id,
-                sender="bot",
-                text=q_reply,
-                new_status="QUESTION_ANSWERED",
-            )
-            return {
-                "action": "QUESTION_ANSWERED",
-                "thread": updated_thread,
-                "bot_reply": q_reply,
-            }
-
-        esc_summary = escalate_question_to_coordinator(
-            candidate_name=candidate_name,
-            garden_name=garden_name,
-            shift_date=shift_date,
-            question=clean_reply,
-        )
-        esc_reply = (
-            f"העברתי את השאלה שלך לרכזת השיבוץ לבדיקה מהירה ({esc_summary.splitlines()[0]}). "
-            f"נחזור אלייך בהקדם!"
-        )
-        updated_thread = store.append_outreach_message(
-            thread_id=thread_id,
-            sender="bot",
-            text=esc_reply,
-            new_status="ESCALATED",
-        )
-        return {
-            "action": "ESCALATED",
-            "thread": updated_thread,
-            "bot_reply": esc_reply,
-        }
-
-    # 3. Positive confirmation (either full on-time or conditional arrival time)
+    # 2. Positive confirmation (either full on-time or conditional arrival time)
     if intent in ("CONFIRMED", "CONDITIONAL"):
         eligibility = check_shift_eligibility(
             candidate_name=candidate_name,
@@ -360,6 +591,9 @@ def process_candidate_whatsapp_reply(
             shift_date=shift_date,
             arrival_time=arrival_time,
         )
+        delay_minutes = int(eligibility.get("delay_minutes") or 0)
+        ext_payload = _constraints_payload(constraints, delay_minutes=delay_minutes)
+
         if not eligibility["eligible"]:
             if eligibility.get("requires_coordinator_approval"):
                 escalate_question_to_coordinator(
@@ -377,6 +611,7 @@ def process_candidate_whatsapp_reply(
                     sender="bot",
                     text=wait_reply,
                     new_status="ESCALATED",
+                    extracted_constraints=ext_payload,
                 )
                 return {
                     "action": "REQUIRES_COORDINATOR_APPROVAL",
@@ -390,6 +625,7 @@ def process_candidate_whatsapp_reply(
                 sender="bot",
                 text=reject_reply,
                 new_status="DECLINED",
+                extracted_constraints=ext_payload,
             )
             return {
                 "action": "INELIGIBLE",
@@ -410,6 +646,7 @@ def process_candidate_whatsapp_reply(
                 sender="bot",
                 text=assign_result,
                 new_status="CLOSED_FILLED",
+                extracted_constraints=ext_payload,
             )
             return {
                 "action": "ALREADY_FILLED",
@@ -431,6 +668,7 @@ def process_candidate_whatsapp_reply(
             sender="bot",
             text=confirm_reply,
             new_status="CONFIRMED_ASSIGNED",
+            extracted_constraints=ext_payload,
         )
         closed_others = _close_competing_threads(
             store=store,
@@ -446,16 +684,66 @@ def process_candidate_whatsapp_reply(
             "bot_reply": confirm_reply,
         }
 
-    # 4. Hesitation / unclear response
+    # 3. Pending: operational question vs hesitation/unclear response
+    if _is_question_or_inquiry(clean_reply):
+        if llm_enabled:
+            esc_before = len(store.list_escalations())
+            try:
+                ai_reply = generate_tool_aware_reply(ctx, clean_reply, stub_mode=False)
+                if ai_reply and ai_reply.strip():
+                    was_escalated = len(store.list_escalations()) > esc_before
+                    status = "ESCALATED" if was_escalated else "QUESTION_ANSWERED"
+                    updated_thread = store.append_outreach_message(
+                        thread_id=thread_id,
+                        sender="bot",
+                        text=ai_reply,
+                        new_status=status,
+                        extracted_constraints=ext_payload,
+                    )
+                    return {
+                        "action": status,
+                        "thread": updated_thread,
+                        "bot_reply": ai_reply,
+                    }
+            except Exception:
+                pass
+
+        q_reply, new_status, action = _handle_question_deterministically(
+            candidate_name=candidate_name,
+            first_name=first_name,
+            garden_name=garden_name,
+            shift_date=shift_date,
+            clean_reply=clean_reply,
+        )
+        updated_thread = store.append_outreach_message(
+            thread_id=thread_id,
+            sender="bot",
+            text=q_reply,
+            new_status=new_status,
+            extracted_constraints=ext_payload,
+        )
+        return {
+            "action": action,
+            "thread": updated_thread,
+            "bot_reply": q_reply,
+        }
+
     pending_reply = (
         f"הבנתי {first_name} 👍 קחי בחשבון שההצעה נשלחה ל-3 סייעות במקביל והראשונה שתאשר תשובץ. "
         f"אם תוכלי להגיע, כתבי לי 'כן אני מאשרת' (או צייני שעת הגעה)."
     )
+    if llm_enabled:
+        try:
+            pending_reply = reply_to_substitute_question(ctx, clean_reply, stub_mode=False)
+        except DialogueServiceError:
+            pass
+
     updated_thread = store.append_outreach_message(
         thread_id=thread_id,
         sender="bot",
         text=pending_reply,
         new_status="PENDING",
+        extracted_constraints=ext_payload,
     )
     return {
         "action": "PENDING",

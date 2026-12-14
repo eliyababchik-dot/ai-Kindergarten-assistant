@@ -44,6 +44,8 @@ class DataIngestionService:
                             certifications=item.get("certifications", []),
                             phone_number=item.get("phone_number", ""),
                             available_days=item.get("available_days", []),
+                            available_start=(item.get("available_start") or "07:30").strip(),
+                            available_end=(item.get("available_end") or "15:00").strip(),
                         )
                     )
         else:
@@ -63,6 +65,8 @@ class DataIngestionService:
                             certifications=certs,
                             phone_number=row.get("phone_number", ""),
                             available_days=days,
+                            available_start=(row.get("available_start") or "").strip() or "07:30",
+                            available_end=(row.get("available_end") or "").strip() or "15:00",
                         )
                     )
         return substitutes
@@ -129,6 +133,8 @@ class DataIngestionService:
                 certifications=["עזרה ראשונה", "חינוך מיוחד"],
                 phone_number="050-1111111",
                 available_days=["ראשון", "שני", "שלישי", "רביעי", "חמישי"],
+                available_start="07:30",
+                available_end="15:00",
             ),
             Substitute(
                 first_name="מיכל",
@@ -140,6 +146,8 @@ class DataIngestionService:
                 certifications=["הדרכת גיל הרך"],
                 phone_number="052-2222222",
                 available_days=["שני", "שלישי", "רביעי"],
+                available_start="07:30",
+                available_end="14:30",
             ),
             Substitute(
                 first_name="שרה",
@@ -151,6 +159,8 @@ class DataIngestionService:
                 certifications=["עזרה ראשונה"],
                 phone_number="054-3333333",
                 available_days=["ראשון", "שלישי", "חמישי"],
+                available_start="07:30",
+                available_end="14:00",
             ),
         ]
 

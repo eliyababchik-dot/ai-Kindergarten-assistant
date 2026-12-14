@@ -127,6 +127,35 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     background: var(--accent-hover);
     transform: translateY(-1px);
   }
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .mode-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .mode-picker select {
+    background: #ffffff;
+    color: #0f172a;
+    border: none;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
   .nav-tabs {
     background: #fff;
     border-bottom: 1px solid var(--border);
@@ -393,6 +422,17 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
   .wa-DECLINED { background: #fee2e2; color: #b91c1c; }
   .wa-CLOSED_FILLED { background: #e2e8f0; color: #475569; }
   .wa-ESCALATED { background: #ffedd5; color: #c2410c; }
+  .ai-extract-badge {
+    display: inline-block;
+    margin-bottom: 7px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #475569;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
 
   .wa-messages {
     background: #efeae2;
@@ -664,10 +704,19 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
       <h1>שיבוצית — מוקד רכזת סייעות</h1>
       <p>דיווח היעדרות $\leftarrow$ דירוג אוטומטי $\leftarrow$ פנייה ל-3 סייעות מובילות $\leftarrow$ שיבוץ מיידי</p>
     </div>
-    <button type="button" class="btn-report" onclick="openReportModal()">
-      <span>+</span>
-      <span>דיווח היעדרות</span>
-    </button>
+    <div class="topbar-actions">
+      <label class="mode-picker">
+        <span>מצב הפעלה:</span>
+        <select id="llmModeSelect">
+          <option value="false" selected>הדמיה חכמה</option>
+          <option value="true">מודל AI אמיתי</option>
+        </select>
+      </label>
+      <button type="button" class="btn-report" onclick="openReportModal()">
+        <span>+</span>
+        <span>דיווח היעדרות</span>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -920,6 +969,11 @@ function onGardenSelect() {
     '<b>דגשים קבועים בגן:</b> ' + escapeHtml(g.special_notes || 'אין דגשים מיוחדים');
 }
 
+function isUseLlm() {
+  const el = document.getElementById('llmModeSelect');
+  return el ? el.value === 'true' : false;
+}
+
 async function submitReport() {
   const btn = document.getElementById('submitReportBtn');
   btn.disabled = true;
@@ -935,7 +989,8 @@ async function submitReport() {
         start_time: document.getElementById('mStart').value,
         end_time: document.getElementById('mEnd').value,
         requirements: reqs,
-        notes: document.getElementById('mNotes').value
+        notes: document.getElementById('mNotes').value,
+        use_llm: isUseLlm()
       })
     });
     const data = await res.json();
@@ -966,7 +1021,8 @@ async function sendCandidateReply(threadId, customText) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
       thread_id: threadId,
-      reply_text: textToSend
+      reply_text: textToSend,
+      use_llm: isUseLlm()
     })
   });
   const data = await res.json();
@@ -1133,6 +1189,19 @@ function renderOutreachThreadsSection(absence, allThreads) {
         '</div>';
     }
 
+    let aiBadgeHtml = '';
+    const hasExtracted = t.extracted_status && t.extracted_status !== 'SENT';
+    if (hasExtracted || t.arrival_time || (t.confidence !== null && t.confidence !== undefined)) {
+      const badgeParts = ['AI: ' + escapeHtml(t.extracted_status || t.status)];
+      if (t.arrival_time) {
+        badgeParts.push('הגעה: ' + escapeHtml(t.arrival_time));
+      }
+      if (t.confidence !== null && t.confidence !== undefined) {
+        badgeParts.push('ביטחון: ' + Math.round(Number(t.confidence) * 100) + '%');
+      }
+      aiBadgeHtml = '<div class="ai-extract-badge">' + badgeParts.join(' | ') + '</div>';
+    }
+
     return (
       '<div class="' + cardCls + '">' +
         '<div>' +
@@ -1140,6 +1209,7 @@ function renderOutreachThreadsSection(absence, allThreads) {
             '<div><b>#' + t.rank + ' ' + escapeHtml(t.candidate_name) + '</b><br/><small style="color:#64748b;">' + escapeHtml(t.candidate_phone) + '</small></div>' +
             '<span class="wa-status wa-' + escapeHtml(t.status) + '">' + escapeHtml(waStatusLabels[t.status] || t.status) + '</span>' +
           '</div>' +
+          aiBadgeHtml +
           '<div class="wa-messages">' + msgsHtml + '</div>' +
         '</div>' +
         controlsHtml +
@@ -1248,6 +1318,97 @@ async function refreshApp() {
 refreshApp();
 </script>
 </body>
+<style>
+  .wa-portal-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #008069;
+    color: #ffffff !important;
+    text-decoration: none;
+    padding: 7px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 2px 6px rgba(0, 128, 105, 0.25);
+  }
+  .wa-portal-link:hover { background: #016b58; }
+  .coord-card-wa-btn {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    background: #e7fce3;
+    border: 1px solid #25d366;
+    color: #075e54 !important;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .coord-card-wa-btn:hover { background: #d1f7c8; }
+</style>
+<script>
+  (function() {
+    function enhanceCoordinatorView() {
+      const topbar = document.querySelector(".topbar, header");
+      if (topbar && !document.getElementById("openWaPortalBtn")) {
+        const link = document.createElement("a");
+        link.id = "openWaPortalBtn";
+        link.href = "/whatsapp";
+        link.target = "_blank";
+        link.className = "wa-portal-link";
+        link.textContent = "📱 פתח מסך וואטסאפ סייעות ↗";
+        topbar.appendChild(link);
+      }
+
+      document.querySelectorAll("[data-thread-id], .thread-card, .outreach-card").forEach(card => {
+        card.querySelectorAll("form, input, textarea").forEach(el => {
+          if (!el.closest(".absence-form")) el.style.display = "none";
+        });
+        if (!card.querySelector(".coord-card-wa-btn")) {
+          const text = card.textContent || "";
+          const nameMatch = text.match(/#\d+\s+([^\n\r0-9]+)/);
+          const candName = nameMatch ? nameMatch[1].trim() : "";
+          const a = document.createElement("a");
+          a.href = candName ? `/whatsapp?candidate=${encodeURIComponent(candName)}` : "/whatsapp";
+          a.target = "_blank";
+          a.className = "coord-card-wa-btn";
+          a.textContent = "פתח שיחה בוואטסאפ סייעת ↗";
+          card.appendChild(a);
+        }
+      });
+    }
+
+    enhanceCoordinatorView();
+    const observer = new MutationObserver(() => enhanceCoordinatorView());
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    let prevSyncSignature = "";
+    setInterval(async () => {
+      const active = document.activeElement;
+      if (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) return;
+        const data = await res.json();
+        const sig = JSON.stringify({
+          a: (data.absences || []).map(x => [x.absence_code, x.status, x.assigned_substitute_name]),
+          t: (data.outreach_threads || []).map(x => [x.thread_id, x.status, (x.messages || []).length])
+        });
+        if (prevSyncSignature && sig !== prevSyncSignature) {
+          if (typeof loadState === "function") {
+            await loadState();
+          } else if (typeof fetchState === "function") {
+            await fetchState();
+          } else {
+            window.location.reload();
+          }
+        }
+        prevSyncSignature = sig;
+      } catch (_) {}
+    }, 2000);
+  })();
+</script>
 </html>
 """
 
@@ -1291,6 +1452,15 @@ class CoordinatorAppHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
+        elif self.path.split("?", 1)[0] == "/whatsapp":
+            from source.whatsapp_portal import build_whatsapp_html
+            wa_bytes = build_whatsapp_html().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(wa_bytes)))
+            self.end_headers()
+            self.wfile.write(wa_bytes)
+            return
         elif self.path == "/api/state":
             store = get_default_store()
             self._send_json(
@@ -1317,12 +1487,14 @@ class CoordinatorAppHandler(BaseHTTPRequestHandler):
                     absent_staff_member=body.get("absent_staff_member", ""),
                     notes=body.get("notes", ""),
                     requirements=body.get("requirements", []),
+                    use_llm=body.get("use_llm"),
                 )
                 self._send_json(result)
             elif self.path == "/api/whatsapp/reply":
                 result = process_candidate_whatsapp_reply(
                     thread_id=body.get("thread_id", ""),
                     reply_text=body.get("reply_text", ""),
+                    use_llm=body.get("use_llm"),
                 )
                 self._send_json(result)
             elif self.path == "/api/substitutes/availability":
