@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """Comprehensive End-to-End & Policy Regression Suite for the Kindergarten Substitute Agent."""
 
-import importlib
-import pathlib
 import unittest
 
 import source.dashboard as db
@@ -11,20 +9,28 @@ from source.dialogue_agent import DialogueContext
 
 
 class TestKindergartenDashboardE2E(unittest.TestCase):
+    def _reset_store(self):
+        store = ds.LiveDataStore(json_path=None)
+        ds.set_default_store(store)
+        db._ensure_dashboard_shift_open(self.garden, self.date, self.hours)
+        return store
+
     def setUp(self):
-        importlib.reload(ds)
-        importlib.reload(db)
+        self._prev_store = ds.get_default_store()
         self.candidate = "חן כהן"
         self.garden = "גן שקד"
         self.date = "2026-12-01"
         self.hours = "08:00-14:00"
-        db._ensure_dashboard_shift_open(self.garden, self.date, self.hours)
+        self.store = self._reset_store()
         self.ctx = DialogueContext(
             candidate_name=self.candidate,
             garden_name=self.garden,
             shift_date=self.date,
             shift_hours=self.hours,
         )
+
+    def tearDown(self):
+        ds.set_default_store(self._prev_store)
 
     def _send_turn(self, message, ctx=None):
         active_ctx = ctx or self.ctx
@@ -111,8 +117,7 @@ class TestKindergartenDashboardE2E(unittest.TestCase):
     def test_unambiguous_confirmations_assign(self):
         for idx, phrase in enumerate(["מאשרת", "יכולה", "מעדכנת שאגיע"]):
             with self.subTest(phrase=phrase):
-                importlib.reload(ds)
-                db._ensure_dashboard_shift_open(self.garden, self.date, self.hours)
+                self._reset_store()
                 cand = f"סייעת בדיקה {idx}"
                 c_ctx = DialogueContext(
                     candidate_name=cand,
@@ -164,8 +169,7 @@ class TestKindergartenDashboardE2E(unittest.TestCase):
         self.assertEqual(ext_half.arrival_time, "08:30")
         self.assertIn("שיבצתי", reply_half)
 
-        importlib.reload(ds)
-        db._ensure_dashboard_shift_open(self.garden, self.date, self.hours)
+        self._reset_store()
         ext_q, reply_q = self._send_turn("אגיע ברבע לתשע")
         self.assertEqual(ext_q.willingness, "CONDITIONAL")
         self.assertEqual(ext_q.arrival_time, "08:45")
@@ -240,10 +244,12 @@ class TestKindergartenDashboardE2E(unittest.TestCase):
         self.assertIn("שיבצתי", reply)
 
     def test_ssot_garden_dropdown_in_dashboard_source(self):
-        src = pathlib.Path("source/dashboard.py").read_text(encoding="utf-8")
-        self.assertIn("<select", src)
-        self.assertIn("גן שקד", src)
-        self.assertIn("גן רימון", src)
+        gardens = self.store.list_gardens()
+        self.assertGreater(len(gardens), 0)
+        html = db._build_html_page()
+        self.assertIn('<select id="gardenName">', html)
+        for garden_name in gardens:
+            self.assertIn(f'value="{garden_name}"', html)
 
     def test_empty_and_emoji_inputs_do_not_crash(self):
         for raw_msg in ["   ", "🤔"]:
