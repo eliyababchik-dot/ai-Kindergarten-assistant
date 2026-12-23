@@ -105,6 +105,11 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
       border-radius: 999px;
       white-space: nowrap;
     }
+    .live-dot.offline {
+      background: #fee2e2;
+      color: #991b1b;
+      font-weight: 700;
+    }
 
     .sub-selector-bar {
       background: #f0f2f5;
@@ -271,6 +276,16 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
       flex-shrink: 0;
     }
     .qr-chip:hover { background: #e7fce3; border-color: #008069; }
+    .qr-chip:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      background: #f1f5f9;
+      color: #64748b;
+    }
+    .qr-chip:disabled:hover {
+      background: #f1f5f9;
+      border-color: #cbd5e1;
+    }
 
     .chat-input-bar {
       background: #f0f2f5;
@@ -328,7 +343,7 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
           <div class="wa-subtitle" id="headerSub">בחרי סייעת לצפייה בהודעות שנשלחו אליה</div>
         </div>
       </div>
-      <div class="live-dot">🟢 מחובר</div>
+      <div class="live-dot" id="liveDot">🟢 מחובר</div>
     </div>
 
     <div class="sub-selector-bar">
@@ -367,6 +382,50 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
     let cachedState = null;
     let lastFingerprint = "";
     let isSending = false;
+    let lastRenderedThreadId = "";
+    let lastRenderedMessageCount = 0;
+
+    function escapeHtml(value) {
+      return String(value == null ? "" : value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function setConnectionStatus(connected) {
+      const dot = document.getElementById("liveDot") || document.querySelector(".live-dot");
+      if (!dot) return;
+      if (connected) {
+        dot.classList.remove("offline");
+        dot.textContent = "🟢 מחובר";
+      } else {
+        dot.classList.add("offline");
+        dot.textContent = "🔴 מנותק";
+      }
+    }
+
+    function setQuickRepliesDisabled(disabled) {
+      document.querySelectorAll(".qr-chip").forEach(chip => {
+        chip.disabled = Boolean(disabled);
+      });
+    }
+
+    function formatMessageTime(ts) {
+      if (!ts) return "";
+      const raw = String(ts).trim();
+      if (!raw) return "";
+      const hhmmMatch = raw.match(/(?:T|\s)(\d{2}:\d{2})/);
+      if (hhmmMatch) return hhmmMatch[1];
+      const parsed = new Date(raw);
+      if (!Number.isNaN(parsed.getTime())) {
+        const hh = String(parsed.getHours()).padStart(2, "0");
+        const mm = String(parsed.getMinutes()).padStart(2, "0");
+        return `${hh}:${mm}`;
+      }
+      return raw.length <= 10 ? raw : raw.slice(0, 16);
+    }
 
     const modeSelect = document.getElementById("waUseLlm");
     const savedMode = localStorage.getItem("shibutzit_use_llm");
@@ -415,18 +474,18 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
         const hasMsg = activeNames.includes(name);
         const label = hasMsg ? `${name} (יש הודעות)` : name;
         const sel = name === selectedCandidate ? "selected" : "";
-        return `<option value="${name.replace(/"/g, "&quot;")}" ${sel}>${label}</option>`;
+        return `<option value="${escapeHtml(name)}" ${sel}>${escapeHtml(label)}</option>`;
       }).join("");
 
       const pillsEl = document.getElementById("activeSubPills");
       if (activeNames.length > 0) {
         pillsEl.innerHTML = activeNames.map(name => {
           const activeCls = name === selectedCandidate ? "active" : "";
-          return `<button type="button" class="pill-btn ${activeCls}" data-name="${name.replace(/"/g, "&quot;")}">${name}</button>`;
+          return `<button type="button" class="pill-btn ${activeCls}" data-name="${escapeHtml(name)}">${escapeHtml(name)}</button>`;
         }).join("");
         pillsEl.querySelectorAll(".pill-btn").forEach(btn => {
           btn.addEventListener("click", () => {
-            selectedCandidate = btn.getAttribute("data-name");
+            selectedCandidate = btn.getAttribute("data-name") || "";
             selectedThreadId = "";
             renderAll(true);
           });
@@ -454,11 +513,14 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
         bannerEl.style.display = "none";
         chatEl.innerHTML = `
           <div class="empty-state">
-            אין כרגע הודעות שיבוץ עבור <strong>${selectedCandidate || "הסייעת שנבחרה"}</strong>.<br><br>
+            אין כרגע הודעות שיבוץ עבור <strong>${escapeHtml(selectedCandidate || "הסייעת שנבחרה")}</strong>.<br><br>
             ברגע שהרכזת תפתח קריאת היעדרות שמתאימה לה, ההודעה תופיע כאן אוטומטית.
           </div>`;
+        lastRenderedThreadId = "";
+        lastRenderedMessageCount = 0;
         inputEl.disabled = true;
         sendBtn.disabled = true;
+        setQuickRepliesDisabled(true);
         return;
       }
 
@@ -469,11 +531,11 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
         tabsEl.style.display = "flex";
         tabsEl.innerHTML = myThreads.map(t => {
           const isAct = t.thread_id === currentThread.thread_id ? "active" : "";
-          return `<button type="button" class="thread-tab ${isAct}" data-tid="${t.thread_id}">${t.garden_name} (${t.shift_date})</button>`;
+          return `<button type="button" class="thread-tab ${isAct}" data-tid="${escapeHtml(t.thread_id)}">${escapeHtml(t.garden_name)} (${escapeHtml(t.shift_date)})</button>`;
         }).join("");
         tabsEl.querySelectorAll(".thread-tab").forEach(btn => {
           btn.addEventListener("click", () => {
-            selectedThreadId = btn.getAttribute("data-tid");
+            selectedThreadId = btn.getAttribute("data-tid") || "";
             renderAll(true);
           });
         });
@@ -487,16 +549,18 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
       bannerEl.textContent = meta.text;
 
       const messages = currentThread.messages || [];
+      const nearBottom = (chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight) <= 80;
+      const messageCountGrew =
+        currentThread.thread_id === lastRenderedThreadId &&
+        messages.length > lastRenderedMessageCount;
+
       chatEl.innerHTML = messages.map(m => {
         const isBot = m.sender === "bot";
         const rowCls = isBot ? "bot" : "candidate";
-        const senderTag = isBot ? "שיבוצית • מערכת שיבוץ" : selectedCandidate;
-        const timeStr = m.timestamp ? String(m.timestamp).slice(11, 16) : "";
+        const senderTag = escapeHtml(isBot ? "שיבוצית • מערכת שיבוץ" : selectedCandidate);
+        const timeStr = escapeHtml(formatMessageTime(m.timestamp));
         const ticks = isBot ? "" : " ✓✓";
-        const safeText = String(m.text || "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
+        const safeText = escapeHtml(m.text || "");
         return `
           <div class="msg-row ${rowCls}">
             <div class="msg-bubble">${safeText}</div>
@@ -504,13 +568,18 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
           </div>`;
       }).join("");
 
-      if (forceScroll) {
+      lastRenderedThreadId = currentThread.thread_id;
+      lastRenderedMessageCount = messages.length;
+
+      if (forceScroll || messageCountGrew || nearBottom) {
         chatEl.scrollTop = chatEl.scrollHeight;
       }
 
       const isClosed = currentThread.status === "CLOSED_FILLED";
-      inputEl.disabled = isClosed || isSending;
-      sendBtn.disabled = isClosed || isSending;
+      const controlsDisabled = isClosed || isSending;
+      inputEl.disabled = controlsDisabled;
+      sendBtn.disabled = controlsDisabled;
+      setQuickRepliesDisabled(controlsDisabled);
       inputEl.placeholder = isClosed
         ? "השיחה נסגרה — המשמרת אוישה על ידי מחליפה אחרת"
         : `הקלידי תשובה בשם ${selectedCandidate}...`;
@@ -526,10 +595,12 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
       const clean = String(text || "").trim();
       if (!clean || !selectedThreadId || isSending) return;
       isSending = true;
+      let sentOk = false;
       const inputEl = document.getElementById("replyInput");
       const sendBtn = document.getElementById("sendBtn");
       inputEl.disabled = true;
       sendBtn.disabled = true;
+      setQuickRepliesDisabled(true);
 
       try {
         const res = await fetch("/api/whatsapp/reply", {
@@ -541,14 +612,33 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
             use_llm: modeSelect.value === "true"
           })
         });
+        if (!res.ok) {
+          let errMsg = `קוד שגיאה ${res.status}`;
+          try {
+            const rawBody = await res.text();
+            if (rawBody) {
+              try {
+                const parsed = JSON.parse(rawBody);
+                errMsg = parsed.error || parsed.message || rawBody;
+              } catch (_) {
+                errMsg = rawBody;
+              }
+            }
+          } catch (_) {}
+          alert("שגיאה בשליחת ההודעה: " + errMsg);
+          return;
+        }
+        sentOk = true;
         inputEl.value = "";
         await fetchState(true);
       } catch (err) {
         alert("שגיאה בשליחת ההודעה: " + err);
       } finally {
         isSending = false;
-        renderAll(true);
-        inputEl.focus();
+        renderAll(sentOk);
+        if (!inputEl.disabled) {
+          inputEl.focus();
+        }
       }
     }
 
@@ -566,10 +656,14 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
     async function fetchState(forceScroll = false) {
       try {
         const res = await fetch("/api/state");
-        if (!res.ok) return;
+        if (!res.ok) {
+          setConnectionStatus(false);
+          return;
+        }
         const data = await res.json();
+        setConnectionStatus(true);
         const fp = JSON.stringify({
-          a: (data.absences || []).map(x => [x.absence_code, x.status, x.assigned_substitute_name]),
+          a: (data.absences || []).map(x => [x.ticket_code, x.status, x.assigned_candidate_name]),
           t: (data.outreach_threads || []).map(x => [x.thread_id, x.status, (x.messages || []).length])
         });
         if (fp !== lastFingerprint || forceScroll) {
@@ -578,9 +672,12 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
           cachedState = data;
           renderAll(forceScroll || isFirst);
         }
-      } catch (_) {}
+      } catch (_) {
+        setConnectionStatus(false);
+      }
     }
 
+    setQuickRepliesDisabled(true);
     fetchState(true);
     setInterval(() => fetchState(false), 2000);
   </script>

@@ -849,13 +849,22 @@ function isStubMode() {{
   return document.getElementById('modeSelect').value === 'stub';
 }}
 
+function escapeHtml(value) {{
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}}
+
 function renderMessages(msgs) {{
   const win = document.getElementById('waWindow');
   win.innerHTML = '';
   msgs.forEach(m => {{
     const div = document.createElement('div');
     div.className = 'bubble ' + (m.role === 'agent' ? 'agent' : 'user');
-    div.innerHTML = '<div class="sender">' + (m.role === 'agent' ? '🤖 עוזר שיבוץ (הבוט)' : '👩 הסייעת') + '</div>' + m.text;
+    div.innerHTML = '<div class="sender">' + (m.role === 'agent' ? '🤖 עוזר שיבוץ (הבוט)' : '👩 הסייעת') + '</div>' + escapeHtml(m.text);
     win.appendChild(div);
   }});
   win.scrollTop = win.scrollHeight;
@@ -917,7 +926,7 @@ async function sendReply() {{
       'CONDITIONAL': '<span class="badge CONDITIONAL">CONDITIONAL — מותנה / איחור</span>',
       'DECLINED': '<span class="badge DECLINED">DECLINED — מסרבת</span>'
     }};
-    document.getElementById('brainStatus').innerHTML = statusMap[data.willingness] || data.willingness;
+    document.getElementById('brainStatus').innerHTML = statusMap[data.willingness] || escapeHtml(data.willingness);
     document.getElementById('brainTime').textContent = data.arrival_time || 'ללא שינוי (בזמן)';
     const confPct = data.confidence != null ? Math.round(data.confidence * 100) + '%' : 'לא זמין';
     document.getElementById('brainConf').textContent = confPct;
@@ -943,16 +952,16 @@ async function loadProjectMap() {{
   const res = await fetch('/api/project-status');
   const data = await res.json();
   document.getElementById('mapSummary').innerHTML =
-    'קיימים כרגע בתיקייה <b>' + data.present_count + ' מתוך ' + data.total_planned_core + '</b> רכיבי הליבה.';
+    'קיימים כרגע בתיקייה <b>' + escapeHtml(data.present_count) + ' מתוך ' + escapeHtml(data.total_planned_core) + '</b> רכיבי הליבה.';
 
   const tbody = document.querySelector('#filesTable tbody');
   tbody.innerHTML = '';
   data.files.forEach(f => {{
     const tr = document.createElement('tr');
     const badge = f.exists
-      ? '<span class="badge ok">קיים (' + f.lines + ' שורות)</span>'
+      ? '<span class="badge ok">קיים (' + escapeHtml(f.lines) + ' שורות)</span>'
       : '<span class="badge warn">טרם נוצר</span>';
-    tr.innerHTML = '<td>' + badge + '</td><td><code>' + f.path + '</code></td><td><b>' + f.title + '</b></td><td>' + f.desc + '</td>';
+    tr.innerHTML = '<td>' + badge + '</td><td><code>' + escapeHtml(f.path) + '</code></td><td><b>' + escapeHtml(f.title) + '</b></td><td>' + escapeHtml(f.desc) + '</td>';
     tbody.appendChild(tr);
   }});
 
@@ -960,7 +969,7 @@ async function loadProjectMap() {{
   rbody.innerHTML = '';
   data.missing_roadmap.forEach(r => {{
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td><b>' + r.title + '</b></td><td>' + r.desc + '</td>';
+    tr.innerHTML = '<td><b>' + escapeHtml(r.title) + '</b></td><td>' + escapeHtml(r.desc) + '</td>';
     rbody.appendChild(tr);
   }});
 }}
@@ -985,7 +994,7 @@ async function runEval() {{
       const tr = document.createElement('tr');
       const exp = r.expected_status + (r.expected_arrival ? ' (' + r.expected_arrival + ')' : '');
       const resBadge = r.passed ? '<span class="badge ok">עבר</span>' : '<span class="badge bad">נכשל</span>';
-      tr.innerHTML = '<td>' + r.id + '</td><td>' + r.category + '</td><td>' + r.reply + '</td><td>' + exp + '</td><td>' + resBadge + '</td>';
+      tr.innerHTML = '<td>' + escapeHtml(r.id) + '</td><td>' + escapeHtml(r.category) + '</td><td>' + escapeHtml(r.reply) + '</td><td>' + escapeHtml(exp) + '</td><td>' + resBadge + '</td>';
       tbody.appendChild(tr);
     }});
   }} finally {{
