@@ -1,0 +1,1242 @@
+{
+  "kindergartens": {
+    "גן שקד": {
+      "address": "רחוב הזית 12, רחביה, ירושלים",
+      "parking_info": "חניה חינם ברחוב הסמוך (כחול-לבן לתושבי האזור, חניון ציבורי במרחק 3 דקות הליכה)",
+      "staff_members": [
+        "רונית לוי (גננת)",
+        "דנה אברהם (סייעת קבועה)"
+      ],
+      "hourly_rate": 55.0,
+      "special_notes": "גן שילוב עם 22 ילדים בגילאי 4-5. יש ילד עם אלרגיה לבוטנים - נדרשת הקפדה על סביבה נקייה מבוטנים."
+    },
+    "גן רימון": {
+      "address": "דרך חברון 45, תלפיות, ירושלים",
+      "parking_info": "חניון עירוני צמוד לשער הגן (ללא עלות לצוות)",
+      "staff_members": [
+        "מירי כץ (גננת)",
+        "אורית שמעוני (סייעת קבועה)"
+      ],
+      "hourly_rate": 58.0,
+      "special_notes": "כניסה מהשער האחורי ליד גינת המשחקים. ארוחת בוקר משותפת בשעה 09:00."
+    },
+    "גן אלון": {
+      "address": "שדרות הרצל 18, בית הכרם, ירושלים",
+      "parking_info": "אין חניה צמודה; מומלץ להגיע בתחבורה ציבורית (תחנת רכבת קלה במרחק 4 דקות)",
+      "staff_members": [
+        "יעל מזרחי (גננת)",
+        "תמר ביטון (סייעת קבועה)"
+      ],
+      "hourly_rate": 52.0,
+      "special_notes": "גן חובה (גילאי 5-6), חוג מוזיקה בימי שלישי."
+    }
+  },
+  "substitutes": [
+    {
+      "substitute_id": 1,
+      "first_name": "חן",
+      "last_name": "כהן",
+      "full_name": "חן כהן",
+      "city": "ירושלים",
+      "neighborhood": "רחביה",
+      "experience_years": 5,
+      "certifications": [
+        "עזרה ראשונה",
+        "חינוך מיוחד"
+      ],
+      "phone_number": "050-1111111",
+      "available_days": [
+        "ראשון",
+        "שני",
+        "שלישי",
+        "רביעי",
+        "חמישי"
+      ],
+      "available_start": "07:30",
+      "available_end": "15:00",
+      "age": 29
+    },
+    {
+      "substitute_id": 2,
+      "first_name": "מיכל",
+      "last_name": "לוי",
+      "full_name": "מיכל לוי",
+      "city": "ירושלים",
+      "neighborhood": "תלפיות",
+      "experience_years": 4,
+      "certifications": [
+        "עזרה ראשונה"
+      ],
+      "phone_number": "050-2222222",
+      "available_days": [
+        "ראשון",
+        "שני",
+        "רביעי",
+        "חמישי"
+      ],
+      "available_start": "07:30",
+      "available_end": "14:30",
+      "age": 27
+    },
+    {
+      "substitute_id": 3,
+      "first_name": "שרה",
+      "last_name": "לוי",
+      "full_name": "שרה לוי",
+      "city": "ירושלים",
+      "neighborhood": "בית הכרם",
+      "experience_years": 3,
+      "certifications": [
+        "עזרה ראשונה"
+      ],
+      "phone_number": "050-3333333",
+      "available_days": [
+        "ראשון",
+        "שלישי",
+        "רביעי",
+        "שישי"
+      ],
+      "available_start": "07:30",
+      "available_end": "14:00",
+      "age": 25
+    },
+    {
+      "substitute_id": 4,
+      "first_name": "רחל",
+      "last_name": "כהן",
+      "full_name": "רחל כהן",
+      "city": "ירושלים",
+      "neighborhood": "קטמון",
+      "experience_years": 6,
+      "certifications": [
+        "עזרה ראשונה",
+        "גיל הרך"
+      ],
+      "phone_number": "050-4444444",
+      "available_days": [
+        "ראשון",
+        "שני",
+        "שלישי",
+        "חמישי"
+      ],
+      "available_start": "07:30",
+      "available_end": "15:00",
+      "age": 33
+    },
+    {
+      "substitute_id": 5,
+      "first_name": "נועה",
+      "last_name": "ישראלי",
+      "full_name": "נועה ישראלי",
+      "city": "ירושלים",
+      "neighborhood": "בקעה",
+      "experience_years": 2,
+      "certifications": [],
+      "phone_number": "050-5555555",
+      "available_days": [
+        "שני",
+        "חמישי",
+        "שישי"
+      ],
+      "available_start": "08:00",
+      "available_end": "14:00",
+      "age": 23
+    },
+    {
+      "substitute_id": 6,
+      "first_name": "מאיה",
+      "last_name": "אברהם",
+      "full_name": "מאיה אברהם",
+      "city": "ירושלים",
+      "neighborhood": "גילה",
+      "experience_years": 4,
+      "certifications": [
+        "עזרה ראשונה"
+      ],
+      "phone_number": "050-6666666",
+      "available_days": [
+        "ראשון",
+        "שני",
+        "שלישי",
+        "רביעי",
+        "חמישי"
+      ],
+      "available_start": "08:00",
+      "available_end": "14:30",
+      "age": 28
+    },
+    {
+      "substitute_id": 7,
+      "first_name": "יעל",
+      "last_name": "גולן",
+      "full_name": "יעל גולן",
+      "city": "ירושלים",
+      "neighborhood": "רמות",
+      "experience_years": 7,
+      "certifications": [
+        "עזרה ראשונה",
+        "חינוך מיוחד"
+      ],
+      "phone_number": "050-7777777",
+      "available_days": [
+        "ראשון",
+        "שלישי",
+        "רביעי",
+        "חמישי"
+      ],
+      "available_start": "07:30",
+      "available_end": "15:00",
+      "age": 35
+    }
+  ],
+  "garden_distances": [
+    {
+      "substitute_id": 1,
+      "garden_name": "גן שקד",
+      "distance_km": 1.1
+    },
+    {
+      "substitute_id": 1,
+      "garden_name": "גן רימון",
+      "distance_km": 4.2
+    },
+    {
+      "substitute_id": 1,
+      "garden_name": "גן אלון",
+      "distance_km": 3.5
+    },
+    {
+      "substitute_id": 2,
+      "garden_name": "גן שקד",
+      "distance_km": 4.0
+    },
+    {
+      "substitute_id": 2,
+      "garden_name": "גן רימון",
+      "distance_km": 0.9
+    },
+    {
+      "substitute_id": 2,
+      "garden_name": "גן אלון",
+      "distance_km": 6.4
+    },
+    {
+      "substitute_id": 3,
+      "garden_name": "גן שקד",
+      "distance_km": 3.2
+    },
+    {
+      "substitute_id": 3,
+      "garden_name": "גן רימון",
+      "distance_km": 6.1
+    },
+    {
+      "substitute_id": 3,
+      "garden_name": "גן אלון",
+      "distance_km": 0.8
+    },
+    {
+      "substitute_id": 4,
+      "garden_name": "גן שקד",
+      "distance_km": 2.3
+    },
+    {
+      "substitute_id": 4,
+      "garden_name": "גן רימון",
+      "distance_km": 2.6
+    },
+    {
+      "substitute_id": 4,
+      "garden_name": "גן אלון",
+      "distance_km": 4.9
+    },
+    {
+      "substitute_id": 5,
+      "garden_name": "גן שקד",
+      "distance_km": 2.9
+    },
+    {
+      "substitute_id": 5,
+      "garden_name": "גן רימון",
+      "distance_km": 1.8
+    },
+    {
+      "substitute_id": 5,
+      "garden_name": "גן אלון",
+      "distance_km": 5.5
+    },
+    {
+      "substitute_id": 6,
+      "garden_name": "גן שקד",
+      "distance_km": 7.4
+    },
+    {
+      "substitute_id": 6,
+      "garden_name": "גן רימון",
+      "distance_km": 4.8
+    },
+    {
+      "substitute_id": 6,
+      "garden_name": "גן אלון",
+      "distance_km": 8.9
+    },
+    {
+      "substitute_id": 7,
+      "garden_name": "גן שקד",
+      "distance_km": 6.8
+    },
+    {
+      "substitute_id": 7,
+      "garden_name": "גן רימון",
+      "distance_km": 9.5
+    },
+    {
+      "substitute_id": 7,
+      "garden_name": "גן אלון",
+      "distance_km": 5.7
+    }
+  ],
+  "shifts": [
+    {
+      "garden_name": "גן שקד",
+      "shift_date": "2026-11-22",
+      "shift_hours": "08:00-14:00",
+      "status": "OPEN",
+      "assigned_candidate": null,
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן שקד",
+      "shift_date": "2026-11-23",
+      "shift_hours": "08:00-14:00",
+      "status": "OPEN",
+      "assigned_candidate": null,
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-01",
+      "shift_hours": "08:00-14:00",
+      "status": "OPEN",
+      "assigned_candidate": null,
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן רימון",
+      "shift_date": "2026-11-22",
+      "shift_hours": "07:30-13:30",
+      "status": "ASSIGNED",
+      "assigned_candidate": "מיכל לוי",
+      "arrival_time": "07:30"
+    },
+    {
+      "garden_name": "גן רימון",
+      "shift_date": "2026-11-24",
+      "shift_hours": "07:30-13:30",
+      "status": "OPEN",
+      "assigned_candidate": null,
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן אלון",
+      "shift_date": "2026-11-22",
+      "shift_hours": "08:00-13:30",
+      "status": "OPEN",
+      "assigned_candidate": null,
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-02",
+      "shift_hours": "08:00-14:00",
+      "status": "ASSIGNED",
+      "assigned_candidate": "חן כהן",
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן רימון",
+      "shift_date": "2026-12-02",
+      "shift_hours": "07:30-13:30",
+      "status": "ASSIGNED",
+      "assigned_candidate": "יעל גולן",
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן אלון",
+      "shift_date": "2026-12-02",
+      "shift_hours": "08:00-13:30",
+      "status": "OPEN",
+      "assigned_candidate": null,
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-13",
+      "shift_hours": "08:00-14:00",
+      "status": "ASSIGNED",
+      "assigned_candidate": "רחל כהן",
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן רימון",
+      "shift_date": "2026-12-13",
+      "shift_hours": "07:30-13:30",
+      "status": "ASSIGNED",
+      "assigned_candidate": "מיכל לוי",
+      "arrival_time": null
+    },
+    {
+      "garden_name": "גן אלון",
+      "shift_date": "2027-01-05",
+      "shift_hours": "08:00-13:30",
+      "status": "ASSIGNED",
+      "assigned_candidate": "חן כהן",
+      "arrival_time": null
+    }
+  ],
+  "escalations": [
+    {
+      "ticket_id": "ESC-0002",
+      "candidate_name": "יעל גולן",
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-13",
+      "question": "היי אני רוצה לדעת האם אפשר להגיע בשעה 08:30 ?",
+      "status": "OPEN",
+      "created_at": "2026-12-15T13:52:32"
+    },
+    {
+      "ticket_id": "ESC-0003",
+      "candidate_name": "רחל כהן",
+      "garden_name": "גן אלון",
+      "shift_date": "2027-01-05",
+      "question": "הצעת הגעה חלקית למשמרת (08:00-13:30): הגעה בשעה 11:00 (איחור של 180 דקות)",
+      "status": "OPEN",
+      "created_at": "2026-12-22T13:23:11"
+    }
+  ],
+  "ticket_counter": 3,
+  "absences": [
+    {
+      "absence_id": 4,
+      "ticket_code": "ABS-0004",
+      "garden_name": "גן שקד",
+      "date": "2026-12-13",
+      "start_time": "08:00",
+      "end_time": "14:00",
+      "shift_hours": "08:00-14:00",
+      "absent_staff_member": "דנה אברהם (סייעת קבועה)",
+      "notes": "",
+      "requirements": [
+        "עזרה ראשונה",
+        "חינוך מיוחד",
+        "גיל הרך"
+      ],
+      "status": "FILLED",
+      "day_of_week": "ראשון",
+      "ranked_candidates": [
+        {
+          "rank": 1,
+          "substitute_id": 7,
+          "full_name": "יעל גולן",
+          "phone_number": "050-7777777",
+          "neighborhood": "רמות",
+          "distance_km": 6.8,
+          "experience_years": 7,
+          "certifications": [
+            "עזרה ראשונה",
+            "חינוך מיוחד"
+          ],
+          "score": 86.4,
+          "breakdown": {
+            "experience_score": 70.0,
+            "distance_penalty": -13.6,
+            "certification_bonus": 30.0
+          }
+        },
+        {
+          "rank": 2,
+          "substitute_id": 4,
+          "full_name": "רחל כהן",
+          "phone_number": "050-4444444",
+          "neighborhood": "קטמון",
+          "distance_km": 2.3,
+          "experience_years": 6,
+          "certifications": [
+            "עזרה ראשונה",
+            "גיל הרך"
+          ],
+          "score": 85.4,
+          "breakdown": {
+            "experience_score": 60.0,
+            "distance_penalty": -4.6,
+            "certification_bonus": 30.0
+          }
+        },
+        {
+          "rank": 3,
+          "substitute_id": 1,
+          "full_name": "חן כהן",
+          "phone_number": "050-1111111",
+          "neighborhood": "רחביה",
+          "distance_km": 1.1,
+          "experience_years": 5,
+          "certifications": [
+            "עזרה ראשונה",
+            "חינוך מיוחד"
+          ],
+          "score": 77.8,
+          "breakdown": {
+            "experience_score": 50.0,
+            "distance_penalty": -2.2,
+            "certification_bonus": 30.0
+          }
+        },
+        {
+          "rank": 4,
+          "substitute_id": 2,
+          "full_name": "מיכל לוי",
+          "phone_number": "050-2222222",
+          "neighborhood": "תלפיות",
+          "distance_km": 4.0,
+          "experience_years": 4,
+          "certifications": [
+            "עזרה ראשונה"
+          ],
+          "score": 47.0,
+          "breakdown": {
+            "experience_score": 40.0,
+            "distance_penalty": -8.0,
+            "certification_bonus": 15.0
+          }
+        },
+        {
+          "rank": 5,
+          "substitute_id": 6,
+          "full_name": "מאיה אברהם",
+          "phone_number": "050-6666666",
+          "neighborhood": "גילה",
+          "distance_km": 7.4,
+          "experience_years": 4,
+          "certifications": [
+            "עזרה ראשונה"
+          ],
+          "score": 40.2,
+          "breakdown": {
+            "experience_score": 40.0,
+            "distance_penalty": -14.8,
+            "certification_bonus": 15.0
+          }
+        },
+        {
+          "rank": 6,
+          "substitute_id": 3,
+          "full_name": "שרה לוי",
+          "phone_number": "050-3333333",
+          "neighborhood": "בית הכרם",
+          "distance_km": 3.2,
+          "experience_years": 3,
+          "certifications": [
+            "עזרה ראשונה"
+          ],
+          "score": 38.6,
+          "breakdown": {
+            "experience_score": 30.0,
+            "distance_penalty": -6.4,
+            "certification_bonus": 15.0
+          }
+        }
+      ],
+      "excluded_candidates": [
+        {
+          "candidate_name": "נועה ישראלי",
+          "reason": "אינה עובדת ביום ראשון"
+        }
+      ],
+      "contacted_candidates": [
+        "יעל גולן",
+        "רחל כהן",
+        "חן כהן"
+      ],
+      "assigned_substitute_id": 4,
+      "assigned_candidate_name": "רחל כהן",
+      "arrival_time": null,
+      "created_at": "2026-12-15T13:50:43"
+    },
+    {
+      "absence_id": 5,
+      "ticket_code": "ABS-0005",
+      "garden_name": "גן רימון",
+      "date": "2026-12-13",
+      "start_time": "07:30",
+      "end_time": "13:30",
+      "shift_hours": "07:30-13:30",
+      "absent_staff_member": "אורית שמעוני (סייעת קבועה)",
+      "notes": "",
+      "requirements": [
+        "עזרה ראשונה",
+        "גיל הרך"
+      ],
+      "status": "FILLED",
+      "day_of_week": "ראשון",
+      "ranked_candidates": [
+        {
+          "rank": 1,
+          "substitute_id": 7,
+          "full_name": "יעל גולן",
+          "phone_number": "050-7777777",
+          "neighborhood": "רמות",
+          "distance_km": 9.5,
+          "experience_years": 7,
+          "certifications": [
+            "עזרה ראשונה",
+            "חינוך מיוחד"
+          ],
+          "score": 66.0,
+          "breakdown": {
+            "experience_score": 70.0,
+            "distance_penalty": -19.0,
+            "certification_bonus": 15.0
+          }
+        },
+        {
+          "rank": 2,
+          "substitute_id": 1,
+          "full_name": "חן כהן",
+          "phone_number": "050-1111111",
+          "neighborhood": "רחביה",
+          "distance_km": 4.2,
+          "experience_years": 5,
+          "certifications": [
+            "עזרה ראשונה",
+            "חינוך מיוחד"
+          ],
+          "score": 56.6,
+          "breakdown": {
+            "experience_score": 50.0,
+            "distance_penalty": -8.4,
+            "certification_bonus": 15.0
+          }
+        },
+        {
+          "rank": 3,
+          "substitute_id": 2,
+          "full_name": "מיכל לוי",
+          "phone_number": "050-2222222",
+          "neighborhood": "תלפיות",
+          "distance_km": 0.9,
+          "experience_years": 4,
+          "certifications": [
+            "עזרה ראשונה"
+          ],
+          "score": 53.2,
+          "breakdown": {
+            "experience_score": 40.0,
+            "distance_penalty": -1.8,
+            "certification_bonus": 15.0
+          }
+        },
+        {
+          "rank": 4,
+          "substitute_id": 3,
+          "full_name": "שרה לוי",
+          "phone_number": "050-3333333",
+          "neighborhood": "בית הכרם",
+          "distance_km": 6.1,
+          "experience_years": 3,
+          "certifications": [
+            "עזרה ראשונה"
+          ],
+          "score": 32.8,
+          "breakdown": {
+            "experience_score": 30.0,
+            "distance_penalty": -12.2,
+            "certification_bonus": 15.0
+          }
+        }
+      ],
+      "excluded_candidates": [
+        {
+          "candidate_name": "רחל כהן",
+          "reason": "כבר משובצת ביום זה בגן שקד"
+        },
+        {
+          "candidate_name": "נועה ישראלי",
+          "reason": "אינה עובדת ביום ראשון"
+        },
+        {
+          "candidate_name": "מאיה אברהם",
+          "reason": "שעות המשמרת (07:30-13:30) חורגות משעות הזמינות (08:00-14:30)"
+        }
+      ],
+      "contacted_candidates": [
+        "יעל גולן",
+        "חן כהן",
+        "מיכל לוי"
+      ],
+      "assigned_substitute_id": 2,
+      "assigned_candidate_name": "מיכל לוי",
+      "arrival_time": null,
+      "created_at": "2026-12-15T13:55:48"
+    },
+    {
+      "absence_id": 6,
+      "ticket_code": "ABS-0006",
+      "garden_name": "גן אלון",
+      "date": "2027-01-05",
+      "start_time": "08:00",
+      "end_time": "13:30",
+      "shift_hours": "08:00-13:30",
+      "absent_staff_member": "יעל מזרחי (גננת)",
+      "notes": "",
+      "requirements": [
+        "חינוך מיוחד"
+      ],
+      "status": "FILLED",
+      "day_of_week": "שלישי",
+      "ranked_candidates": [
+        {
+          "rank": 1,
+          "substitute_id": 7,
+          "full_name": "יעל גולן",
+          "phone_number": "050-7777777",
+          "neighborhood": "רמות",
+          "distance_km": 5.7,
+          "experience_years": 7,
+          "certifications": [
+            "עזרה ראשונה",
+            "חינוך מיוחד"
+          ],
+          "score": 73.6,
+          "breakdown": {
+            "experience_score": 70.0,
+            "distance_penalty": -11.4,
+            "certification_bonus": 15.0
+          }
+        },
+        {
+          "rank": 2,
+          "substitute_id": 1,
+          "full_name": "חן כהן",
+          "phone_number": "050-1111111",
+          "neighborhood": "רחביה",
+          "distance_km": 3.5,
+          "experience_years": 5,
+          "certifications": [
+            "עזרה ראשונה",
+            "חינוך מיוחד"
+          ],
+          "score": 58.0,
+          "breakdown": {
+            "experience_score": 50.0,
+            "distance_penalty": -7.0,
+            "certification_bonus": 15.0
+          }
+        },
+        {
+          "rank": 3,
+          "substitute_id": 4,
+          "full_name": "רחל כהן",
+          "phone_number": "050-4444444",
+          "neighborhood": "קטמון",
+          "distance_km": 4.9,
+          "experience_years": 6,
+          "certifications": [
+            "עזרה ראשונה",
+            "גיל הרך"
+          ],
+          "score": 50.2,
+          "breakdown": {
+            "experience_score": 60.0,
+            "distance_penalty": -9.8,
+            "certification_bonus": 0.0
+          }
+        },
+        {
+          "rank": 4,
+          "substitute_id": 3,
+          "full_name": "שרה לוי",
+          "phone_number": "050-3333333",
+          "neighborhood": "בית הכרם",
+          "distance_km": 0.8,
+          "experience_years": 3,
+          "certifications": [
+            "עזרה ראשונה"
+          ],
+          "score": 28.4,
+          "breakdown": {
+            "experience_score": 30.0,
+            "distance_penalty": -1.6,
+            "certification_bonus": 0.0
+          }
+        },
+        {
+          "rank": 5,
+          "substitute_id": 6,
+          "full_name": "מאיה אברהם",
+          "phone_number": "050-6666666",
+          "neighborhood": "גילה",
+          "distance_km": 8.9,
+          "experience_years": 4,
+          "certifications": [
+            "עזרה ראשונה"
+          ],
+          "score": 22.2,
+          "breakdown": {
+            "experience_score": 40.0,
+            "distance_penalty": -17.8,
+            "certification_bonus": 0.0
+          }
+        }
+      ],
+      "excluded_candidates": [
+        {
+          "candidate_name": "מיכל לוי",
+          "reason": "אינה עובדת ביום שלישי"
+        },
+        {
+          "candidate_name": "נועה ישראלי",
+          "reason": "אינה עובדת ביום שלישי"
+        }
+      ],
+      "contacted_candidates": [
+        "יעל גולן",
+        "חן כהן",
+        "רחל כהן"
+      ],
+      "assigned_substitute_id": 1,
+      "assigned_candidate_name": "חן כהן",
+      "arrival_time": null,
+      "created_at": "2026-12-22T13:22:14"
+    }
+  ],
+  "absence_counter": 6,
+  "notifications": [
+    {
+      "notification_id": "NOTIF-0001",
+      "absence_code": "ABS-0001",
+      "title": "השיבוץ נסגר (ABS-0001): גן שקד",
+      "message": "הסייעת חן כהן שובצה למשמרת בגן שקד בתאריך 2026-12-02 (08:00-14:00) (הגעה בזמן).",
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-02",
+      "candidate_name": "חן כהן",
+      "arrival_time": null,
+      "is_read": false,
+      "created_at": "2026-12-14T16:23:00"
+    },
+    {
+      "notification_id": "NOTIF-0002",
+      "absence_code": "ABS-0002",
+      "title": "השיבוץ נסגר (ABS-0002): גן רימון",
+      "message": "הסייעת יעל גולן שובצה למשמרת בגן רימון בתאריך 2026-12-02 (07:30-13:30) (הגעה בזמן).",
+      "garden_name": "גן רימון",
+      "shift_date": "2026-12-02",
+      "candidate_name": "יעל גולן",
+      "arrival_time": null,
+      "is_read": false,
+      "created_at": "2026-12-14T16:35:12"
+    },
+    {
+      "notification_id": "NOTIF-0003",
+      "absence_code": "ABS-0004",
+      "title": "השיבוץ נסגר (ABS-0004): גן שקד",
+      "message": "הסייעת רחל כהן שובצה למשמרת בגן שקד בתאריך 2026-12-13 (08:00-14:00) (הגעה בזמן).",
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-13",
+      "candidate_name": "רחל כהן",
+      "arrival_time": null,
+      "is_read": false,
+      "created_at": "2026-12-15T13:53:05"
+    },
+    {
+      "notification_id": "NOTIF-0004",
+      "absence_code": "ABS-0005",
+      "title": "השיבוץ נסגר (ABS-0005): גן רימון",
+      "message": "הסייעת מיכל לוי שובצה למשמרת בגן רימון בתאריך 2026-12-13 (07:30-13:30) (הגעה בזמן).",
+      "garden_name": "גן רימון",
+      "shift_date": "2026-12-13",
+      "candidate_name": "מיכל לוי",
+      "arrival_time": null,
+      "is_read": false,
+      "created_at": "2026-12-15T14:02:29"
+    },
+    {
+      "notification_id": "NOTIF-0005",
+      "absence_code": "ABS-0006",
+      "title": "השיבוץ נסגר (ABS-0006): גן אלון",
+      "message": "הסייעת חן כהן שובצה למשמרת בגן אלון בתאריך 2027-01-05 (08:00-13:30) (הגעה בזמן).",
+      "garden_name": "גן אלון",
+      "shift_date": "2027-01-05",
+      "candidate_name": "חן כהן",
+      "arrival_time": null,
+      "is_read": false,
+      "created_at": "2026-12-22T13:23:51"
+    }
+  ],
+  "notification_counter": 5,
+  "outreach_threads": [
+    {
+      "thread_id": "WA-0010",
+      "absence_code": "ABS-0004",
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-13",
+      "shift_hours": "08:00-14:00",
+      "rank": 1,
+      "substitute_id": 7,
+      "candidate_name": "יעל גולן",
+      "candidate_phone": "050-7777777",
+      "score": 86.4,
+      "status": "ESCALATED",
+      "extracted_status": "PENDING",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": 0.92,
+      "extraction_notes": "ממתין לאישור סופי",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי יעל, כאן מוקד שיבוץ הסייעות 🌸\nהתפנתה קריאת החלפה דחופה בגן שקד (רחוב הזית 12, רחביה, ירושלים) ליום ראשון (2026-12-13) בשעות 08:00-14:00.\nהפנייה נשלחה במקביל ל-3 סייעות מובילות — הראשונה שתאשר תשובץ למשמרת.\nהאם את מאשרת הגעה?",
+          "timestamp": "2026-12-15T13:50:43"
+        },
+        {
+          "sender": "candidate",
+          "text": "היי אני רוצה לדעת האם אפשר להגיע בשעה 08:30 ?",
+          "timestamp": "2026-12-15T13:52:32"
+        },
+        {
+          "sender": "bot",
+          "text": "העברתי את השאלה שלך לרכזת השיבוץ לבדיקה מהירה (הפנייה הועברה לרכזת לבדיקה. מספר פנייה: ESC-0002). נחזור אלייך בהקדם!",
+          "timestamp": "2026-12-15T13:52:32"
+        }
+      ],
+      "created_at": "2026-12-15T13:50:43",
+      "updated_at": "2026-12-15T13:52:32"
+    },
+    {
+      "thread_id": "WA-0011",
+      "absence_code": "ABS-0004",
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-13",
+      "shift_hours": "08:00-14:00",
+      "rank": 2,
+      "substitute_id": 4,
+      "candidate_name": "רחל כהן",
+      "candidate_phone": "050-4444444",
+      "score": 85.4,
+      "status": "CONFIRMED_ASSIGNED",
+      "extracted_status": "CONFIRMED",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": 0.98,
+      "extraction_notes": "אישור הגעה חד-משמעי בזמן",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי רחל, כאן מוקד שיבוץ הסייעות 🌸\nהתפנתה קריאת החלפה דחופה בגן שקד (רחוב הזית 12, רחביה, ירושלים) ליום ראשון (2026-12-13) בשעות 08:00-14:00.\nהפנייה נשלחה במקביל ל-3 סייעות מובילות — הראשונה שתאשר תשובץ למשמרת.\nהאם את מאשרת הגעה?",
+          "timestamp": "2026-12-15T13:50:43"
+        },
+        {
+          "sender": "candidate",
+          "text": "אגיע באיחור",
+          "timestamp": "2026-12-15T13:53:05"
+        },
+        {
+          "sender": "bot",
+          "text": "איזה יופי רחל, שובצת בהצלחה למשמרת בגן שקד בתאריך 2026-12-13 (08:00-14:00)! 🎉\nכתובת הגן: רחוב הזית 12, רחביה, ירושלים\nחניה: חניה חינם ברחוב הסמוך (כחול-לבן לתושבי האזור, חניון ציבורי במרחק 3 דקות הליכה)\nעדכנו גם את רכזת השיבוץ. בהצלחה!",
+          "timestamp": "2026-12-15T13:53:05"
+        }
+      ],
+      "created_at": "2026-12-15T13:50:43",
+      "updated_at": "2026-12-15T13:53:05"
+    },
+    {
+      "thread_id": "WA-0012",
+      "absence_code": "ABS-0004",
+      "garden_name": "גן שקד",
+      "shift_date": "2026-12-13",
+      "shift_hours": "08:00-14:00",
+      "rank": 3,
+      "substitute_id": 1,
+      "candidate_name": "חן כהן",
+      "candidate_phone": "050-1111111",
+      "score": 77.8,
+      "status": "CLOSED_FILLED",
+      "extracted_status": "SENT",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": null,
+      "extraction_notes": "",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי חן, כאן מוקד שיבוץ הסייעות 🌸\nהתפנתה קריאת החלפה דחופה בגן שקד (רחוב הזית 12, רחביה, ירושלים) ליום ראשון (2026-12-13) בשעות 08:00-14:00.\nהפנייה נשלחה במקביל ל-3 סייעות מובילות — הראשונה שתאשר תשובץ למשמרת.\nהאם את מאשרת הגעה?",
+          "timestamp": "2026-12-15T13:50:43"
+        },
+        {
+          "sender": "bot",
+          "text": "היי חן, תודה רבה על הזמינות! 🙏 המשמרת בגן שקד בתאריך 2026-12-13 כבר אוישה על ידי מחליפה אחרת שאישרה ראשונה. נשמח לפנות אלייך בקריאה הבאה!",
+          "timestamp": "2026-12-15T13:53:05"
+        }
+      ],
+      "created_at": "2026-12-15T13:50:43",
+      "updated_at": "2026-12-15T13:53:05"
+    },
+    {
+      "thread_id": "WA-0013",
+      "absence_code": "ABS-0005",
+      "garden_name": "גן רימון",
+      "shift_date": "2026-12-13",
+      "shift_hours": "07:30-13:30",
+      "rank": 1,
+      "substitute_id": 7,
+      "candidate_name": "יעל גולן",
+      "candidate_phone": "050-7777777",
+      "score": 66.0,
+      "status": "CLOSED_FILLED",
+      "extracted_status": "SENT",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": null,
+      "extraction_notes": "",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי יעל, מה שלומך? יש לנו שיבוץ פנוי עבורך בגן רימון בתאריך 13/12/2026 בין השעות 07:30-13:30. נשמח מאוד לדעת אם את פנויה ויכולה להגיע למשמרת זו. מחכים לאישור ההגעה שלך או לעדכון במידה ויש לך אילוץ שעות, המשך ייום מקסים!",
+          "timestamp": "2026-12-15T13:55:49"
+        },
+        {
+          "sender": "bot",
+          "text": "היי יעל, תודה רבה על הזמינות! 🙏 המשמרת בגן רימון בתאריך 2026-12-13 כבר אוישה על ידי מחליפה אחרת שאישרה ראשונה. נשמח לפנות אלייך בקריאה הבאה!",
+          "timestamp": "2026-12-15T14:02:29"
+        }
+      ],
+      "created_at": "2026-12-15T13:55:49",
+      "updated_at": "2026-12-15T14:02:29"
+    },
+    {
+      "thread_id": "WA-0014",
+      "absence_code": "ABS-0005",
+      "garden_name": "גן רימון",
+      "shift_date": "2026-12-13",
+      "shift_hours": "07:30-13:30",
+      "rank": 2,
+      "substitute_id": 1,
+      "candidate_name": "חן כהן",
+      "candidate_phone": "050-1111111",
+      "score": 56.6,
+      "status": "CLOSED_FILLED",
+      "extracted_status": "SENT",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": null,
+      "extraction_notes": "",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי חן, מה שלומך? מחכים לך לגן רימון בתאריך 13/12/2026 בשעות 07:30-13:30. נשמח מאוד אם תוכלי לאשר הגעה, או לעדכן אותנו אם יש לך אילוץ שעות כלשהו. תודה רבה ויום מקסים!",
+          "timestamp": "2026-12-15T13:55:50"
+        },
+        {
+          "sender": "bot",
+          "text": "היי חן, תודה רבה על הזמינות! 🙏 המשמרת בגן רימון בתאריך 2026-12-13 כבר אוישה על ידי מחליפה אחרת שאישרה ראשונה. נשמח לפנות אלייך בקריאה הבאה!",
+          "timestamp": "2026-12-15T14:02:29"
+        }
+      ],
+      "created_at": "2026-12-15T13:55:50",
+      "updated_at": "2026-12-15T14:02:29"
+    },
+    {
+      "thread_id": "WA-0015",
+      "absence_code": "ABS-0005",
+      "garden_name": "גן רימון",
+      "shift_date": "2026-12-13",
+      "shift_hours": "07:30-13:30",
+      "rank": 3,
+      "substitute_id": 2,
+      "candidate_name": "מיכל לוי",
+      "candidate_phone": "050-2222222",
+      "score": 53.2,
+      "status": "CLOSED_FILLED",
+      "extracted_status": "CONFIRMED",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": 0.98,
+      "extraction_notes": "אישור הגעה חד-משמעי בזמן",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי מיכל, מה שלומך? יש לנו שיבוץ נהדר עבורך בגן רימון בתאריך 13/12/2026, בין השעות 07:30-13:30. נשמח מאוד אם תוכלי להגיע! אשמח שתאשרי הגעה או תעדכני אם יש לך אילוץ שעות כלשהו.",
+          "timestamp": "2026-12-15T13:55:51"
+        },
+        {
+          "sender": "candidate",
+          "text": "כן, מאשרת הגעה בזמן!",
+          "timestamp": "2026-12-15T14:02:29"
+        },
+        {
+          "sender": "bot",
+          "text": "איזה יופי מיכל, שובצת בהצלחה למשמרת בגן רימון בתאריך 2026-12-13 (07:30-13:30)! 🎉\nכתובת הגן: דרך חברון 45, תלפיות, ירושלים\nחניה: חניון עירוני צמוד לשער הגן (ללא עלות לצוות)\nעדכנו גם את רכזת השיבוץ. בהצלחה!",
+          "timestamp": "2026-12-15T14:02:29"
+        },
+        {
+          "sender": "candidate",
+          "text": "תודה",
+          "timestamp": "2026-12-22T13:24:20"
+        },
+        {
+          "sender": "bot",
+          "text": "היי מיכל, המשמרת בגן רימון בתאריך 2026-12-13 כבר נסגרה ואוישה. תודה רבה ונעדכן בהזדמנות הבאה!",
+          "timestamp": "2026-12-22T13:24:20"
+        }
+      ],
+      "created_at": "2026-12-15T13:55:51",
+      "updated_at": "2026-12-22T13:24:20"
+    },
+    {
+      "thread_id": "WA-0016",
+      "absence_code": "ABS-0006",
+      "garden_name": "גן אלון",
+      "shift_date": "2027-01-05",
+      "shift_hours": "08:00-13:30",
+      "rank": 1,
+      "substitute_id": 7,
+      "candidate_name": "יעל גולן",
+      "candidate_phone": "050-7777777",
+      "score": 73.6,
+      "status": "DECLINED",
+      "extracted_status": "DECLINED",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": 0.97,
+      "extraction_notes": "סירוב מפורש של הסייעת",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי יעל, כאן מוקד שיבוץ הסייעות 🌸\nהתפנתה קריאת החלפה דחופה בגן אלון (שדרות הרצל 18, בית הכרם, ירושלים) ליום שלישי (2027-01-05) בשעות 08:00-13:30.\nהפנייה נשלחה במקביל ל-3 סייעות מובילות — הראשונה שתאשר תשובץ למשמרת.\nהאם את מאשרת הגעה?",
+          "timestamp": "2026-12-22T13:22:14"
+        },
+        {
+          "sender": "candidate",
+          "text": "איפה יש חניה ליד הגן?",
+          "timestamp": "2026-12-22T13:22:29"
+        },
+        {
+          "sender": "bot",
+          "text": "בשמחה יעל! הנה הפרטים הרלוונטיים:\nפרטי גן אלון:\n- כתובת: שדרות הרצל 18, בית הכרם, ירושלים\n- חניה: אין חניה צמודה; מומלץ להגיע בתחבורה ציבורית (תחנת רכבת קלה במרחק 4 דקות)\n- צוות קבוע: יעל מזרחי (גננת), תמר ביטון (סייעת קבועה)\n- תעריף שעתי: 52 ש\"ח לשעה\n- הערות מיוחדות: גן חובה (גילאי 5-6), חוג מוזיקה בימי שלישי.\n\nהאם תרצי לאשר הגעה למשמרת?",
+          "timestamp": "2026-12-22T13:22:29"
+        },
+        {
+          "sender": "candidate",
+          "text": "לצערי לא פנויה היום",
+          "timestamp": "2026-12-22T13:22:40"
+        },
+        {
+          "sender": "bot",
+          "text": "תודה שעדכנת אותנו יעל! 🙏 נמשיך מול המועמדות הבאות, יום טוב.",
+          "timestamp": "2026-12-22T13:22:40"
+        }
+      ],
+      "created_at": "2026-12-22T13:22:14",
+      "updated_at": "2026-12-22T13:22:40"
+    },
+    {
+      "thread_id": "WA-0017",
+      "absence_code": "ABS-0006",
+      "garden_name": "גן אלון",
+      "shift_date": "2027-01-05",
+      "shift_hours": "08:00-13:30",
+      "rank": 2,
+      "substitute_id": 1,
+      "candidate_name": "חן כהן",
+      "candidate_phone": "050-1111111",
+      "score": 58.0,
+      "status": "CONFIRMED_ASSIGNED",
+      "extracted_status": "CONFIRMED",
+      "arrival_time": null,
+      "delay_minutes": 0,
+      "confidence": 0.98,
+      "extraction_notes": "אישור הגעה חד-משמעי בזמן",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי חן, כאן מוקד שיבוץ הסייעות 🌸\nהתפנתה קריאת החלפה דחופה בגן אלון (שדרות הרצל 18, בית הכרם, ירושלים) ליום שלישי (2027-01-05) בשעות 08:00-13:30.\nהפנייה נשלחה במקביל ל-3 סייעות מובילות — הראשונה שתאשר תשובץ למשמרת.\nהאם את מאשרת הגעה?",
+          "timestamp": "2026-12-22T13:22:14"
+        },
+        {
+          "sender": "candidate",
+          "text": "כןןןן",
+          "timestamp": "2026-12-22T13:23:41"
+        },
+        {
+          "sender": "bot",
+          "text": "הבנתי חן 👍 קחי בחשבון שההצעה נשלחה ל-3 סייעות במקביל והראשונה שתאשר הגעה מלאה בזמן תשובץ. אם תוכלי להגיע בזמן (08:00-13:30), כתבי לי 'כן אני מאשרת'.",
+          "timestamp": "2026-12-22T13:23:41"
+        },
+        {
+          "sender": "candidate",
+          "text": "כן",
+          "timestamp": "2026-12-22T13:23:51"
+        },
+        {
+          "sender": "bot",
+          "text": "איזה יופי חן, שובצת בהצלחה למשמרת בגן אלון בתאריך 2027-01-05 (08:00-13:30)!\nכתובת הגן: שדרות הרצל 18, בית הכרם, ירושלים\nחניה: אין חניה צמודה; מומלץ להגיע בתחבורה ציבורית (תחנת רכבת קלה במרחק 4 דקות)\nעדכנו גם את רכזת השיבוץ. בהצלחה!",
+          "timestamp": "2026-12-22T13:23:51"
+        }
+      ],
+      "created_at": "2026-12-22T13:22:14",
+      "updated_at": "2026-12-22T13:23:51"
+    },
+    {
+      "thread_id": "WA-0018",
+      "absence_code": "ABS-0006",
+      "garden_name": "גן אלון",
+      "shift_date": "2027-01-05",
+      "shift_hours": "08:00-13:30",
+      "rank": 3,
+      "substitute_id": 4,
+      "candidate_name": "רחל כהן",
+      "candidate_phone": "050-4444444",
+      "score": 50.2,
+      "status": "CLOSED_FILLED",
+      "extracted_status": "PARTIAL_OFFER",
+      "arrival_time": "11:00",
+      "delay_minutes": 180,
+      "confidence": 0.97,
+      "extraction_notes": "הגעה בשעה 11:00 (איחור של 180 דקות)",
+      "messages": [
+        {
+          "sender": "bot",
+          "text": "היי רחל, כאן מוקד שיבוץ הסייעות 🌸\nהתפנתה קריאת החלפה דחופה בגן אלון (שדרות הרצל 18, בית הכרם, ירושלים) ליום שלישי (2027-01-05) בשעות 08:00-13:30.\nהפנייה נשלחה במקביל ל-3 סייעות מובילות — הראשונה שתאשר תשובץ למשמרת.\nהאם את מאשרת הגעה?",
+          "timestamp": "2026-12-22T13:22:14"
+        },
+        {
+          "sender": "candidate",
+          "text": "אפשר להגיע באחת עשרה?",
+          "timestamp": "2026-12-22T13:23:01"
+        },
+        {
+          "sender": "bot",
+          "text": "תודה רחל! המשמרת בגן אלון היא בשעות 08:00-13:30, כך שהגעה ב-11:00 כוללת איחור של 180 דקות.\nהאם יש סיכוי שתוכלי להגיע בכל זאת בזמן ב-08:00? אם לא, כתבי לי ואעביר את ההצעה שלך לאישור הרכזת (ובינתיים נמשיך לבדוק זמינות מלאה).",
+          "timestamp": "2026-12-22T13:23:01"
+        },
+        {
+          "sender": "candidate",
+          "text": "לא",
+          "timestamp": "2026-12-22T13:23:11"
+        },
+        {
+          "sender": "bot",
+          "text": "תודה על העדכון רחל! 🙏\nהעברתי את ההצעה שלך (הגעה בשעה 11:00 (איחור של 180 דקות)) לאישור רכזת השיבוץ.\nבינתיים הפנייה נשארת פתוחה לבדיקת זמינות מלאה לשעות 08:00-13:30, ונעדכן אותך ברגע שתתקבל החלטה.",
+          "timestamp": "2026-12-22T13:23:11"
+        },
+        {
+          "sender": "bot",
+          "text": "היי רחל, תודה רבה על הזמינות! 🙏 המשמרת בגן אלון בתאריך 2027-01-05 כבר אוישה על ידי מחליפה אחרת שאישרה ראשונה. נשמח לפנות אלייך בקריאה הבאה!",
+          "timestamp": "2026-12-22T13:23:51"
+        }
+      ],
+      "created_at": "2026-12-22T13:22:14",
+      "updated_at": "2026-12-22T13:23:51"
+    }
+  ],
+  "outreach_counter": 18
+}
