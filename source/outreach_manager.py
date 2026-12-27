@@ -35,7 +35,8 @@ try:
         reply_to_substitute_question,
     )
     from source.tools import (
-        assign_substitute_to_shift,
+        MAX_AUTO_APPROVE_DELAY_MINUTES,
+        assign_substitute_structured,
         check_shift_eligibility,
         escalate_question_to_coordinator,
         get_garden_info,
@@ -55,7 +56,8 @@ except (ImportError, ModuleNotFoundError):  # pragma: no cover
         reply_to_substitute_question,
     )
     from tools import (  # type: ignore
-        assign_substitute_to_shift,
+        MAX_AUTO_APPROVE_DELAY_MINUTES,
+        assign_substitute_structured,
         check_shift_eligibility,
         escalate_question_to_coordinator,
         get_garden_info,
@@ -68,7 +70,10 @@ TOP_K_OUTREACH: int = 3
 
 # Central policy configuration — tune operational guardrails in one place
 POLICY_CONFIG: Dict[str, Any] = {
-    "max_auto_late_minutes": 0,             # 0 = כל איחור עובר בירור הקדמה ואז אישור רכזת
+    # 0 = every late arrival is negotiated, then sent to the coordinator.
+    # The assignment auto-approve window is tools.MAX_AUTO_APPROVE_DELAY_MINUTES
+    # (used as the fallback below). Do not hardcode a second copy of that window.
+    "max_auto_late_minutes": 0,
     "max_auto_early_leave_minutes": 0,      # 0 = כל יציאה מוקדמת עוברת בירור ואז אישור רכזת
     "ask_before_escalating_partial": True,  # קודם לשאול אם תוכל להגיע בזמן, ורק אז להעביר לרכזת
     "close_others_on_partial": False,       # לא לסגור שיחות מתחרות בזמן הצעה חלקית
@@ -838,29 +843,18 @@ def _complete_assignment(
     shift_date = thread["shift_date"]
     absence_code = thread["absence_code"]
 
-    assign_result = assign_substitute_to_shift(
+    structured = assign_substitute_structured(
         candidate_name=candidate_name,
         garden_name=garden_name,
         shift_date=shift_date,
         arrival_time=arrival_time,
+        override_policy=coordinator_approved,
     )
+    assign_result = str(structured.get("message") or "")
+    if structured.get("status") == "assigned" and structured.get("arrival_time"):
+        arrival_time = structured["arrival_time"]
 
-    # Coordinator override: if rejected only due to the 30-min auto-policy inside tools.py,
-    # complete the atomic assignment while preserving the approved arrival time in the message.
-    if (
-        coordinator_approved
-        and "לא ניתן לשבץ" in assign_result
-        and "כבר" not in assign_result
-        and "משובצת" not in assign_result
-    ):
-        assign_result = assign_substitute_to_shift(
-            candidate_name=candidate_name,
-            garden_name=garden_name,
-            shift_date=shift_date,
-            arrival_time=None,
-        )
-
-    if "לא ניתן לשבץ" in assign_result:
+    if structured.get("status") == "rejected":
         updated_thread = store.append_outreach_message(
             thread_id=thread_id,
             sender="bot",
@@ -1055,7 +1049,9 @@ def process_candidate_whatsapp_reply(
 
     # --- STEP 2: Deterministic Policy & Time-Constraint Gate ---
     signals = _extract_time_signals(clean_reply, shift_start, shift_end)
-    max_late = int(POLICY_CONFIG.get("max_auto_late_minutes", 0))
+    max_late = int(
+        POLICY_CONFIG.get("max_auto_late_minutes", MAX_AUTO_APPROVE_DELAY_MINUTES)
+    )
     max_early = int(POLICY_CONFIG.get("max_auto_early_leave_minutes", 0))
     ask_first = bool(POLICY_CONFIG.get("ask_before_escalating_partial", True))
 

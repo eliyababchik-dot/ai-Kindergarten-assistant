@@ -66,6 +66,7 @@ def report_staff_absence(
     Registers the absence request as OPEN awaiting Stage 3 candidate ranking.
     """
     store = data_store.get_default_store()
+    store.reload_if_changed()
     record = store.create_absence_request(
         garden_name=garden_name,
         shift_date=shift_date,
@@ -336,44 +337,41 @@ def rerank_confirmed_candidates(absence_code: str) -> Dict[str, Any]:
         t_status = thread.get("status")
         ext_status = thread.get("extracted_status")
         is_confirming = t_status == "CONFIRMED_ASSIGNED" or (
-            t_status in ("CONFIRMED_ASSIGNED", "SENT", "PENDING", "QUESTION_ANSWERED")
+            t_status in ("SENT", "PENDING", "QUESTION_ANSWERED")
             and ext_status in ("CONFIRMED", "CONDITIONAL")
         )
         if not is_confirming:
             continue
 
-        sub_id = int(thread["substitute_id"])
+        raw_sub_id = thread.get("substitute_id")
+        if raw_sub_id is None:
+            continue
+        try:
+            sub_id = int(raw_sub_id)
+        except (TypeError, ValueError):
+            continue
         if sub_id in thread_by_sub_id:
             continue
 
         sub = subs_by_id.get(sub_id)
-        if sub:
-            match = CandidateMatch(
-                substitute_id=sub_id,
-                first_name=sub.get("first_name", ""),
-                last_name=sub.get("last_name", ""),
-                city=sub.get("city", ""),
-                neighborhood=sub.get("neighborhood", ""),
-                experience_years=int(sub.get("experience_years", 0) or 0),
-                certifications=list(sub.get("certifications", [])),
-                distance_km=dist_by_sub_id.get(sub_id, 0.0),
-                phone_number=sub.get("phone_number", thread.get("candidate_phone", "")),
-                available_start=sub.get("available_start") or "07:30",
-                available_end=sub.get("available_end") or "15:00",
-            )
-        else:
-            parts = str(thread.get("candidate_name", "")).strip().split(None, 1)
-            match = CandidateMatch(
-                substitute_id=sub_id,
-                first_name=parts[0] if parts else "",
-                last_name=parts[1] if len(parts) > 1 else "",
-                city="",
-                neighborhood="",
-                experience_years=0,
-                certifications=[],
-                distance_km=dist_by_sub_id.get(sub_id, 0.0),
-                phone_number=str(thread.get("candidate_phone", "")),
-            )
+        if sub is None:
+            # Orphaned thread: the substitute record is gone. Do not invent
+            # distance_km=0.0 / experience_years=0, which would unfairly boost rank.
+            continue
+
+        match = CandidateMatch(
+            substitute_id=sub_id,
+            first_name=sub.get("first_name", ""),
+            last_name=sub.get("last_name", ""),
+            city=sub.get("city", ""),
+            neighborhood=sub.get("neighborhood", ""),
+            experience_years=int(sub.get("experience_years", 0) or 0),
+            certifications=list(sub.get("certifications", [])),
+            distance_km=dist_by_sub_id.get(sub_id, 0.0),
+            phone_number=sub.get("phone_number", thread.get("candidate_phone", "")),
+            available_start=sub.get("available_start") or "07:30",
+            available_end=sub.get("available_end") or "15:00",
+        )
 
         delay_minutes = int(thread.get("delay_minutes") or 0)
         eligible_matches.append(match)
@@ -437,6 +435,7 @@ def get_garden_info(garden_name: str) -> str:
         return "נא לציין את שם הגן כדי לקבל פרטים."
 
     store = data_store.get_default_store()
+    store.reload_if_changed()
     garden = store.get_garden(clean_name)
     if garden is None:
         return f"לא נמצא מידע עבור הגן '{clean_name}' במערכת."
@@ -463,6 +462,7 @@ def get_shift_status(garden_name: str, shift_date: str) -> str:
         return "נא לציין שם גן ותאריך משמרת כדי לבדוק סטטוס."
 
     store = data_store.get_default_store()
+    store.reload_if_changed()
     garden = store.get_garden(clean_garden)
     if garden is None:
         return f"לא נמצא גן בשם '{clean_garden}' במערכת."
@@ -518,6 +518,7 @@ def check_shift_eligibility(
         }
 
     store = data_store.get_default_store()
+    store.reload_if_changed()
     garden = store.get_garden(clean_garden)
     if garden is None:
         return {
@@ -622,36 +623,88 @@ def check_shift_eligibility(
     }
 
 
-def assign_substitute_to_shift(
+def _assignment_result(
+    status: str,
+    message: str,
+    reason: str = "",
+    shift: Optional[Dict[str, Any]] = None,
+    arrival_time: Optional[str] = None,
+    requires_coordinator_approval: bool = False,
+    policy_overridden: bool = False,
+) -> Dict[str, Any]:
+    """Build the structured payload returned by ``assign_substitute_structured``."""
+    return {
+        "status": status,
+        "reason": reason,
+        "message": message,
+        "shift": shift,
+        "arrival_time": arrival_time,
+        "requires_coordinator_approval": requires_coordinator_approval,
+        "policy_overridden": policy_overridden,
+    }
+
+
+def assign_substitute_structured(
     candidate_name: str,
     garden_name: str,
     shift_date: str,
     arrival_time: Optional[str] = None,
-) -> str:
-    """Assign a substitute candidate to an open shift and close any matching absence request."""
+    override_policy: bool = False,
+) -> Dict[str, Any]:
+    """Assign a substitute and return a structured result.
+
+    ``override_policy`` bypasses only the auto-approval delay window
+    (``requires_coordinator_approval`` / ``MAX_AUTO_APPROVE_DELAY_MINUTES``).
+    The approved ``arrival_time`` is still written to the shift. Other gates
+    (missing shift, hours outside the window, cross-garden conflicts, and
+    double-booking) stay in force.
+
+    This flag is internal. It is not part of ``TOOL_SCHEMAS``, so a model
+    calling tools cannot set it.
+    """
     clean_candidate = (candidate_name or "").strip()
     clean_garden = (garden_name or "").strip()
     clean_date = (shift_date or "").strip()
 
     if not clean_candidate or not clean_garden or not clean_date:
-        return "לא ניתן לבצע שיבוץ: חסרים שם מועמדת, שם גן או תאריך משמרת."
+        return _assignment_result(
+            status="rejected",
+            reason="missing_fields",
+            message="לא ניתן לבצע שיבוץ: חסרים שם מועמדת, שם גן או תאריך משמרת.",
+        )
 
     try:
         normalized_arrival = _normalize_arrival_time(arrival_time)
     except ValueError as exc:
-        return str(exc)
+        return _assignment_result(
+            status="rejected",
+            reason="invalid_arrival_time",
+            message=str(exc),
+            arrival_time=arrival_time,
+        )
 
     store = data_store.get_default_store()
+    store.reload_if_changed()
     garden = store.get_garden(clean_garden)
     if garden is None:
-        return f"לא ניתן לבצע שיבוץ: הגן '{clean_garden}' לא נמצא במערכת."
+        return _assignment_result(
+            status="rejected",
+            reason="garden_not_found",
+            message=f"לא ניתן לבצע שיבוץ: הגן '{clean_garden}' לא נמצא במערכת.",
+            arrival_time=normalized_arrival,
+        )
 
     canonical_garden = garden["garden_name"]
     existing_shift = store.get_shift(canonical_garden, clean_date)
     if existing_shift is None:
-        return (
-            f"לא ניתן לבצע שיבוץ: לא נמצאה משמרת עבור {canonical_garden} "
-            f"בתאריך {clean_date}."
+        return _assignment_result(
+            status="rejected",
+            reason="shift_not_found",
+            message=(
+                f"לא ניתן לבצע שיבוץ: לא נמצאה משמרת עבור {canonical_garden} "
+                f"בתאריך {clean_date}."
+            ),
+            arrival_time=normalized_arrival,
         )
 
     if (
@@ -662,9 +715,15 @@ def assign_substitute_to_shift(
         arrival_suffix = (
             f" (שעת הגעה רשומה: {existing_arrival})" if existing_arrival else ""
         )
-        return (
-            f"{clean_candidate} כבר משובצת למשמרת ב{canonical_garden} "
-            f"בתאריך {clean_date} ({existing_shift['shift_hours']}){arrival_suffix}."
+        return _assignment_result(
+            status="already_assigned",
+            reason="already_assigned",
+            message=(
+                f"{clean_candidate} כבר משובצת למשמרת ב{canonical_garden} "
+                f"בתאריך {clean_date} ({existing_shift['shift_hours']}){arrival_suffix}."
+            ),
+            shift=existing_shift,
+            arrival_time=existing_arrival,
         )
 
     eligibility = check_shift_eligibility(
@@ -673,8 +732,19 @@ def assign_substitute_to_shift(
         shift_date=clean_date,
         arrival_time=normalized_arrival,
     )
-    if not eligibility["eligible"]:
-        return f"לא ניתן לשבץ את {clean_candidate}: {eligibility['reason']}."
+    needs_coordinator = bool(eligibility.get("requires_coordinator_approval"))
+    policy_overridden = bool(
+        override_policy and (not eligibility["eligible"]) and needs_coordinator
+    )
+    if not eligibility["eligible"] and not policy_overridden:
+        return _assignment_result(
+            status="rejected",
+            reason=str(eligibility.get("reason") or ""),
+            message=f"לא ניתן לשבץ את {clean_candidate}: {eligibility['reason']}.",
+            shift=existing_shift,
+            arrival_time=normalized_arrival,
+            requires_coordinator_approval=needs_coordinator,
+        )
 
     assigned, updated_shift = store.assign_shift(
         garden_name=canonical_garden,
@@ -686,10 +756,16 @@ def assign_substitute_to_shift(
     hours = updated_shift["shift_hours"]
     if not assigned:
         current_holder = updated_shift.get("assigned_candidate") or "מועמדת אחרת"
-        return (
-            f"לא ניתן לשבץ את {clean_candidate} (מניעת כפל שיבוץ): "
-            f"המשמרת ב{canonical_garden} בתאריך {clean_date} ({hours}) "
-            f"כבר מאוישת על ידי {current_holder}."
+        return _assignment_result(
+            status="rejected",
+            reason="double_booking",
+            message=(
+                f"לא ניתן לשבץ את {clean_candidate} (מניעת כפל שיבוץ): "
+                f"המשמרת ב{canonical_garden} בתאריך {clean_date} ({hours}) "
+                f"כבר מאוישת על ידי {current_holder}."
+            ),
+            shift=updated_shift,
+            arrival_time=normalized_arrival,
         )
 
     if hasattr(store, "update_absence_status"):
@@ -706,7 +782,7 @@ def assign_substitute_to_shift(
         if normalized_arrival
         else "הגעה בתחילת המשמרת"
     )
-    return (
+    message = (
         f"השיבוץ אושר ונרשם במערכת:\n"
         f"- מועמדת: {clean_candidate}\n"
         f"- גן: {canonical_garden}\n"
@@ -715,6 +791,37 @@ def assign_substitute_to_shift(
         f"- סטטוס: ASSIGNED\n"
         f"- הגעה: {arrival_summary}"
     )
+    return _assignment_result(
+        status="assigned",
+        reason="coordinator_override" if policy_overridden else "eligible",
+        message=message,
+        shift=updated_shift,
+        arrival_time=normalized_arrival,
+        requires_coordinator_approval=needs_coordinator,
+        policy_overridden=policy_overridden,
+    )
+
+
+def assign_substitute_to_shift(
+    candidate_name: str,
+    garden_name: str,
+    shift_date: str,
+    arrival_time: Optional[str] = None,
+    override_policy: bool = False,
+) -> str:
+    """Assign a substitute candidate to an open shift and close any matching absence request.
+
+    Returns the Hebrew confirmation or rejection message. ``override_policy`` is
+    an internal coordinator switch and is intentionally omitted from ``TOOL_SCHEMAS``.
+    """
+    result = assign_substitute_structured(
+        candidate_name=candidate_name,
+        garden_name=garden_name,
+        shift_date=shift_date,
+        arrival_time=arrival_time,
+        override_policy=override_policy,
+    )
+    return str(result["message"])
 
 
 def escalate_question_to_coordinator(
@@ -733,6 +840,7 @@ def escalate_question_to_coordinator(
     clean_date = (shift_date or "").strip() or "לא צוין"
 
     store = data_store.get_default_store()
+    store.reload_if_changed()
     ticket = store.create_escalation(
         candidate_name=clean_candidate,
         garden_name=clean_garden,
@@ -949,6 +1057,11 @@ def execute_tool_call(tool_name: str, raw_arguments: str) -> str:
                 f"Tool arguments for '{tool_name}' must decode to a JSON object."
             )
 
+        # The model must not be able to bypass the delay policy, even if a
+        # caller injects override_policy into the raw tool arguments.
+        if tool_name == "assign_substitute_to_shift":
+            parsed_args.pop("override_policy", None)
+
         func = NAME_TO_FUNC[tool_name]
         result = func(**parsed_args)
     except (ValueError, KeyError, TypeError) as exc:
@@ -987,22 +1100,34 @@ INTENT_CLASSIFICATION_TOOLS: List[Dict[str, Any]] = [
         "function": {
             "name": "intent_conditional_arrival",
             "description": (
-                "Candidate agrees to attend the shift with a time constraint or slight "
-                "delay (for example, arriving late at 08:30 or leaving early)."
+                "Candidate agrees to attend the shift with a time constraint: a late "
+                "arrival, an early departure, or both. Use departure_time for leaving "
+                "early so it is not recorded as a late arrival."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "arrival_time": {
-                        "type": "string",
-                        "description": "Expected arrival time in HH:MM 24-hour format.",
+                        "type": ["string", "null"],
+                        "description": (
+                            "Expected arrival time in HH:MM 24-hour format, or null when "
+                            "the candidate is not arriving late."
+                        ),
+                    },
+                    "departure_time": {
+                        "type": ["string", "null"],
+                        "description": (
+                            "Expected departure time in HH:MM 24-hour format when the "
+                            "candidate must leave before the shift ends, or null when "
+                            "she is staying until the end."
+                        ),
                     },
                     "notes": {
                         "type": "string",
                         "description": "Concise Hebrew summary of the time constraint.",
                     },
                 },
-                "required": ["arrival_time", "notes"],
+                "required": ["arrival_time", "departure_time", "notes"],
                 "additionalProperties": False,
             },
             "strict": True,
@@ -1084,6 +1209,7 @@ __all__ = [
     "get_garden_info",
     "get_shift_status",
     "check_shift_eligibility",
+    "assign_substitute_structured",
     "assign_substitute_to_shift",
     "escalate_question_to_coordinator",
     "TOOL_SCHEMAS",

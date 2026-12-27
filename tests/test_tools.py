@@ -1,5 +1,6 @@
 """Unit tests for Module 4 Part A: live data store and deterministic tools."""
 
+import json
 import os
 import re
 import tempfile
@@ -8,10 +9,13 @@ import unittest
 from source import data_store
 from source.data_store import LiveDataStore
 from source.tools import (
+    TOOL_SCHEMAS,
     assign_substitute_to_shift,
     escalate_question_to_coordinator,
+    execute_tool_call,
     get_garden_info,
     get_shift_status,
+    rerank_confirmed_candidates,
 )
 
 
@@ -24,7 +28,7 @@ class TestLiveDataStore(unittest.TestCase):
     """Tests for LiveDataStore seeding and JSON persistence."""
 
     def test_prepopulated_kindergartens_and_fields(self):
-        store = LiveDataStore()
+        store = LiveDataStore(json_path=None)
         gardens = store.list_gardens()
         self.assertGreaterEqual(len(gardens), 3)
         self.assertIn("גן שקד", gardens)
@@ -43,7 +47,7 @@ class TestLiveDataStore(unittest.TestCase):
                 self.assertIn(field_name, record)
 
     def test_prepopulated_shifts_and_fields(self):
-        store = LiveDataStore()
+        store = LiveDataStore(json_path=None)
         shifts = store.list_shifts()
         self.assertGreaterEqual(len(shifts), 3)
 
@@ -100,7 +104,7 @@ class TestKindergartenTools(unittest.TestCase):
 
     def setUp(self) -> None:
         self._previous_store = data_store.get_default_store()
-        self.store = LiveDataStore()
+        self.store = LiveDataStore(json_path=None)
         data_store.set_default_store(self.store)
 
     def tearDown(self) -> None:
@@ -273,6 +277,109 @@ class TestKindergartenTools(unittest.TestCase):
         res = escalate_question_to_coordinator("חן כהן", "גן שקד", "2026-11-22", "  ")
         self.assertIn("לא ניתן", res)
         self.assertEqual(len(self.store.list_escalations()), 0)
+
+    def test_override_policy_preserves_late_arrival_and_stays_off_the_schema(self):
+        blocked = assign_substitute_to_shift(
+            "חן כהן", "גן שקד", "2026-11-22", arrival_time="08:45", override_policy=False
+        )
+        self.assertIn("לא ניתן לשבץ", blocked)
+        self.assertEqual(self.store.get_shift("גן שקד", "2026-11-22")["status"], "OPEN")
+
+        response = assign_substitute_to_shift(
+            candidate_name="חן כהן",
+            garden_name="גן שקד",
+            shift_date="2026-11-22",
+            arrival_time="08:45",
+            override_policy=True,
+        )
+        self.assertIn("ASSIGNED", response)
+        self.assertIn("08:45", response)
+
+        shift = self.store.get_shift("גן שקד", "2026-11-22")
+        self.assertEqual(shift["status"], "ASSIGNED")
+        self.assertEqual(shift["assigned_candidate"], "חן כהן")
+        self.assertEqual(shift["arrival_time"], "08:45")
+
+        outside = assign_substitute_to_shift(
+            "שרה ישראלי",
+            "גן אלון",
+            "2026-11-22",
+            arrival_time="07:30",
+            override_policy=True,
+        )
+        self.assertIn("לא ניתן לשבץ", outside)
+        self.assertEqual(self.store.get_shift("גן אלון", "2026-11-22")["status"], "OPEN")
+
+        for entry in TOOL_SCHEMAS:
+            props = entry["function"]["parameters"]["properties"]
+            self.assertNotIn("override_policy", props)
+
+        injected = execute_tool_call(
+            "assign_substitute_to_shift",
+            json.dumps(
+                {
+                    "candidate_name": "שרה ישראלי",
+                    "garden_name": "גן אלון",
+                    "shift_date": "2026-11-22",
+                    "arrival_time": "08:45",
+                    "override_policy": True,
+                },
+                ensure_ascii=False,
+            ),
+        )
+        self.assertIn("לא ניתן לשבץ", injected)
+        self.assertEqual(self.store.get_shift("גן אלון", "2026-11-22")["status"], "OPEN")
+
+    def test_rerank_skips_orphaned_threads_instead_of_zero_distance(self):
+        absence = self.store.create_absence_request(
+            garden_name="גן שקד",
+            shift_date="2026-11-22",
+            start_time="08:00",
+            end_time="14:00",
+        )
+        code = absence["ticket_code"]
+        real = self.store.create_outreach_thread(
+            absence_code=code,
+            garden_name="גן שקד",
+            shift_date="2026-11-22",
+            shift_hours="08:00-14:00",
+            rank=1,
+            substitute_id=1,
+            candidate_name="חן כהן",
+            candidate_phone="050-1111111",
+            score=50.0,
+            initial_message="הזמנה",
+        )
+        orphan = self.store.create_outreach_thread(
+            absence_code=code,
+            garden_name="גן שקד",
+            shift_date="2026-11-22",
+            shift_hours="08:00-14:00",
+            rank=2,
+            substitute_id=9999,
+            candidate_name="יתומה לא קיימת",
+            candidate_phone="050-0000000",
+            score=99.0,
+            initial_message="הזמנה",
+        )
+        for thread_id in (real["thread_id"], orphan["thread_id"]):
+            self.store.append_outreach_message(
+                thread_id=thread_id,
+                sender="candidate",
+                text="מאשרת",
+                new_status="CONFIRMED_ASSIGNED",
+                extracted_constraints={
+                    "willingness": "CONFIRMED",
+                    "arrival_time": None,
+                    "delay_minutes": 0,
+                },
+            )
+
+        result = rerank_confirmed_candidates(code)
+        ranked = result["reranked_candidates"]
+        ids = [item["substitute_id"] for item in ranked]
+        self.assertEqual(ids, [1])
+        self.assertNotEqual(ranked[0]["breakdown"]["distance_penalty"], 0.0)
 
 
 if __name__ == "__main__":

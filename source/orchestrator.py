@@ -86,7 +86,10 @@ class AbsenceOrchestrator:
 
         # 2. Query available candidate substitutes for the target garden and date
         candidates = self.db_gateway.get_candidates_for_garden(
-            request.garden_name, request.date
+            request.garden_name,
+            request.date,
+            start_time=request.start_time,
+            end_time=request.end_time,
         )
 
         # 3. Compute heuristic scores and order by suitability
