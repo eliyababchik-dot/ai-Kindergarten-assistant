@@ -9,7 +9,9 @@ from source.models import DialogueContext, ExtractedConstraints
 from source.special_classifier import (
     DEFAULT_HF_CLASSIFIER_MODEL,
     SpecialPurposeReplyClassifier,
+    is_unambiguous_confirmation,
 )
+
 from source.substitute_dialogue import classify_substitute_reply
 
 
@@ -225,6 +227,37 @@ class TestSpecialClassifierFacadeIntegration(unittest.TestCase):
         self.assertIs(result, expected)
         mock_agent_cls.assert_not_called()
 
+class TestIsUnambiguousConfirmation(unittest.TestCase):
+    """Direct unit tests for the is_unambiguous_confirmation() safety gate."""
 
+    def test_allows_valid_unambiguous_confirmations(self):
+        for reply in ("👍", "סבבה אחותי אני באה"):
+            self.assertTrue(
+                is_unambiguous_confirmation(reply),
+                f"Expected True for confirmation: {reply!r}",
+            )
+
+    def test_rejects_fillers_hesitations_questions_and_time_constraints(self):
+        rejected_replies = (
+            "תודה",
+            "סבבה",
+            "אוקיי",
+            "אני לא בטוחה",
+            "אולי אגיע",
+            "אגיע ב-08:30",
+            "אגיע באיחור",
+            "צריכה לצאת מוקדם",
+            "יש חניה?",
+        )
+        for reply in rejected_replies:
+            self.assertFalse(
+                is_unambiguous_confirmation(reply),
+                f"Expected False for non-confirmation: {reply!r}",
+            )
+
+    def test_rejects_emoji_when_awaiting_coordinator(self):
+        self.assertFalse(
+            is_unambiguous_confirmation("👍", awaiting_coordinator=True)
+        )
 if __name__ == "__main__":
     unittest.main()

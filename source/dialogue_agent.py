@@ -57,8 +57,14 @@ load_dotenv()
 MODEL = os.getenv("OPENAI_MODEL", "qwen3:4b")
 OUTREACH_MODEL = os.getenv("OPENAI_OUTREACH_MODEL", MODEL)
 CLASSIFIER_MODEL = os.getenv("OPENAI_CLASSIFIER_MODEL", MODEL)
-BASE_URL = os.getenv("OPENAI_BASE_URL", "http://localhost:11434/v1/")
-API_KEY = os.getenv("OPENAI_API_KEY", "ollama")
+_DEFAULT_BASE_URL = "http://localhost:11434/v1/"
+_DEFAULT_API_KEY = "ollama"
+# Kept for callers that read the historical defaults. Live clients are built
+# inside _get_llm_client() from the current environment.
+BASE_URL = _DEFAULT_BASE_URL
+API_KEY = _DEFAULT_API_KEY
+MAX_CHAT_HISTORY_MESSAGES = 10
+_llm_client_cache: Dict[Tuple[str, str], OpenAI] = {}
 
 
 def _resolve_outreach_model(override: Optional[str] = None) -> str:
@@ -78,17 +84,48 @@ def _resolve_classifier_model(override: Optional[str] = None) -> str:
 
 
 def _get_llm_client() -> OpenAI:
-    """Initialize and return the OpenAI-compatible Chat Completions client."""
+    """Return a cached OpenAI-compatible client for the current base URL and API key.
+
+    ``OPENAI_BASE_URL`` and ``OPENAI_API_KEY`` are read on each call so tests and
+    runtime config changes are picked up without re-importing this module.
+    Clients are reused per ``(base_url, api_key)`` so HTTP connections stay warm.
+    """
+    base_url = os.getenv("OPENAI_BASE_URL", _DEFAULT_BASE_URL)
+    api_key = os.getenv("OPENAI_API_KEY", _DEFAULT_API_KEY)
+    cache_key = (base_url, api_key)
+    cached = _llm_client_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     client = OpenAI(
-        base_url=BASE_URL,
-        api_key=API_KEY,
+        base_url=base_url,
+        api_key=api_key,
     )
     if not hasattr(client.chat.completions, "parse") and hasattr(client, "beta"):
         try:
             client.chat.completions.parse = client.beta.chat.completions.parse
         except Exception:
             pass
+    _llm_client_cache[cache_key] = client
     return client
+
+
+def _bound_chat_history(
+    history: Optional[List[Any]],
+    limit: int = MAX_CHAT_HISTORY_MESSAGES,
+) -> List[Any]:
+    """Keep only the most recent chat turns.
+
+    The caller still prepends the system prompt and appends the current user
+    message, so neither of those is dropped here.
+    """
+    if not history:
+        return []
+    if limit <= 0:
+        return []
+    if len(history) <= limit:
+        return list(history)
+    return list(history[-limit:])
 
 
 def _clean_model_output(text: Optional[str]) -> str:
@@ -165,7 +202,7 @@ def _find_status_token_item(choice: Any) -> Optional[Any]:
     """Find the token logprob entry corresponding to the classification status decision.
 
     Inspects choice.logprobs.content to locate the token representing the status
-    decision (CONFIRMED, DECLINED, or CONDITIONAL), accounting for plain-text (STATUS:)
+    decision (CONFIRMED, DECLINED, CONDITIONAL, or PENDING), accounting for plain-text (STATUS:)
     as well as JSON-wrapped ("status": "...") formats.
     """
     if choice is None:
@@ -183,8 +220,8 @@ def _find_status_token_item(choice: Any) -> Optional[Any]:
     if not content:
         return None
 
-    status_values = ("CONFIRMED", "DECLINED", "CONDITIONAL")
-    status_prefixes = ("CONF", "DECL", "COND")
+    status_values = ("CONFIRMED", "DECLINED", "CONDITIONAL", "PENDING")
+    status_prefixes = ("CONF", "DECL", "COND", "PEND")
 
     # Pass 1: Scan for the first token after the 'STATUS' key or header
     seen_status_keyword = False
@@ -310,7 +347,7 @@ def _parse_pydantic_from_raw(raw_text: str) -> ReplyExtractionSchema:
         clean_line = line.strip()
         if clean_line.startswith("STATUS:"):
             val = clean_line.replace("STATUS:", "").strip().upper()
-            if val in {"CONFIRMED", "DECLINED", "CONDITIONAL"}:
+            if val in {"CONFIRMED", "DECLINED", "CONDITIONAL", "PENDING"}:
                 status = val
         elif clean_line.startswith("ARRIVAL:"):
             val = clean_line.replace("ARRIVAL:", "").strip()
@@ -452,17 +489,21 @@ def confirm_arrival_dialogue(
     system_prompt = (
         "אתה עוזר לרכזת גני ילדים לניתוח תשובות וואטסאפ של סייעות מחליפות וחילוץ אילוצי שיבוץ.\n"
         "עליך לנתח את תוכן ההודעה ששלחה הסייעת ולהחזיר פלט JSON מובנה הכולל את השדות:\n"
-        "- status: CONFIRMED או DECLINED או CONDITIONAL\n"
+        "- status: CONFIRMED או DECLINED או CONDITIONAL או PENDING\n"
         "- arrival_time: שעת הגעה בפורמט HH:MM אם ציינה איחור/הגעה חלקית, אחרת null\n"
         "- notes: משפט קצר ותמציתי בעברית של עד 10 מילים המסכם את תשובת הסייעת\n\n"
         "כללי סיווג:\n"
-        "- CONFIRMED: אישור הגעה מלא בזמן מתחילת המשמרת ללא שום תנאי או הסתייגות.\n"
-        "- DECLINED: סירוב מפורש להגיע למשמרת (למשל מחלה, חוסר פניות, סירוב).\n"
-        "- CONDITIONAL: כל מקרה של הגעה מאוחרת, הגעה חלקית, או תנאי לקיום המשמרת.\n\n"
+        "- CONFIRMED: אישור הגעה מלא ובזמן מתחילת המשמרת, ללא תנאי, איחור או הסתייגות.\n"
+        "- CONDITIONAL: הסכמה להגיע יחד עם אילוץ זמן קונקרטי, כגון הגעה מאוחרת, יציאה מוקדמת או משמרת חלקית.\n"
+        "- DECLINED: סירוב מפורש להגיע, או חוסר זמינות למשמרת.\n"
+        "- PENDING: חוסר ודאות, היסוס, שאלה, או מענה מנומס ללא התחייבות. "
+        "היסוס כגון 'אולי' או 'אבדוק' הוא PENDING ולא CONDITIONAL.\n\n"
         "הנחיה שלילית קריטית (מניעת הטיית ריצוי / Alignment Bias):\n"
         "Under no circumstances classify a reply as CONFIRMED if the candidate mentions arriving late, "
         "leaving early, or any condition/uncertainty (such as 'if', 'maybe', 'only at...'). "
-        "Even if the candidate sounds enthusiastic, any time constraint or condition MUST be classified as CONDITIONAL."
+        "Even if the candidate sounds enthusiastic, any time constraint or condition MUST be classified as CONDITIONAL.\n"
+        "A concrete time constraint while still agreeing to attend is CONDITIONAL. "
+        "Uncertainty, hesitation, a question, or a polite non-committal reply is PENDING."
     )
 
     # Few-shot 1: Clear confirmation
@@ -559,7 +600,7 @@ def confirm_arrival_dialogue(
             response_format=ReplyExtractionSchema,
             temperature=0.0,
             seed=42,
-            max_tokens=80,
+            max_tokens=256,
             logprobs=True,
             top_logprobs=3,
         )
@@ -770,7 +811,9 @@ def continue_conversation(
 
     messages = [{"role": "system", "content": system_prompt}]
 
-    history = getattr(context, "chat_history", None) or getattr(context, "history", None) or []
+    history = _bound_chat_history(
+        getattr(context, "chat_history", None) or getattr(context, "history", None) or []
+    )
     for turn in history:
         role = turn.get("role", "user")
         content = turn.get("content", "")
@@ -832,7 +875,7 @@ def generate_tool_aware_reply(
     )
 
     messages: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt}]
-    history = getattr(context, "chat_history", None) or []
+    history = _bound_chat_history(getattr(context, "chat_history", None) or [])
     for turn in history:
         role = turn.get("role", "user")
         if role == "agent":
@@ -968,7 +1011,7 @@ def classify_reply_with_tools(
         "Classify the substitute teacher's WhatsApp reply by calling the single most appropriate intent tool."
     )
     messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
-    history = getattr(context, "chat_history", None) or []
+    history = _bound_chat_history(getattr(context, "chat_history", None) or [])
     for turn in history:
         role = turn.get("role", "user")
         if role == "agent":
@@ -1104,6 +1147,13 @@ class DialogueAgent:
         self.total_cached_tokens: int = 0
         self.total_calls: int = 0
         self.last_call_usage: Optional[Dict[str, int]] = None
+
+    @property
+    def client(self) -> Optional[OpenAI]:
+        """Live chat client, or None while stub_mode skips network calls."""
+        if self.stub_mode:
+            return None
+        return _get_llm_client()
 
     def _record_call_usage(self, usage: Dict[str, int]) -> None:
         """Internal helper to aggregate session token usage metrics."""

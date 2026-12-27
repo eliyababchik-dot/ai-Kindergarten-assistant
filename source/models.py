@@ -137,7 +137,14 @@ class ReplyExtractionSchema(BaseModel):
     """Pydantic schema for structured constraint extraction from candidate WhatsApp replies."""
 
     status: Literal["CONFIRMED", "DECLINED", "CONDITIONAL", "PENDING"] = Field(
-        ..., description="Classification of the candidate's shift availability"
+        ...,
+        description=(
+            "CONFIRMED: unambiguous full on-time attendance. "
+            "CONDITIONAL: agrees to attend with a concrete time constraint "
+            "(late arrival, early leave, or a similar condition). "
+            "DECLINED: explicitly declines or is unavailable. "
+            "PENDING: uncertain or hesitating, a question, or a polite non-committal reply."
+        ),
     )
     arrival_time: Optional[str] = Field(
         default=None,

@@ -118,7 +118,7 @@
       "id": "eval_15",
       "category": "regression",
       "candidate_reply": "אולי, אבדוק עם בעלי ואחזיר תשובה בערב",
-      "expected_status": "CONDITIONAL",
+      "expected_status": "PENDING",
       "expected_arrival_time": null,
       "notes": "Regression guard: uncertain reply must not be classified as CONFIRMED"
     }
