@@ -13,7 +13,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional
 
-from source.dialogue_agent import DialogueAgent
+from source.dialogue_agent import DialogueAgent, _get_llm_client
 from source.models import DialogueContext
 
 
@@ -215,6 +215,8 @@ def evaluate_free_text_response(
 
     if use_llm_judge and agent is not None and not getattr(agent, "stub_mode", True):
         client = getattr(agent, "client", None)
+        if client is None:
+            client = _get_llm_client()
         if client is not None:
             judge_prompt = (
                 "Rate this Hebrew WhatsApp message for a kindergarten substitute teacher from 1 to 5 "

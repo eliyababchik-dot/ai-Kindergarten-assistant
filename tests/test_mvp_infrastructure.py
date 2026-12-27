@@ -309,6 +309,99 @@ class TestMVPInfrastructure(unittest.TestCase):
         self.assertEqual(items[1]["score"], 73.9)
         self.assertEqual(items[1]["breakdown"]["delay_penalty"], -12.5)
 
+# ------------------------------------------------------------------
+    # Test 5: Legacy absences migration & round-trip of absent_staff_member / notes
+    # ------------------------------------------------------------------
+    def test_legacy_absences_migration_and_round_trip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "legacy_absences.db")
+            legacy_conn = sqlite3.connect(db_path)
+            try:
+                legacy_conn.execute(
+                    """
+                    CREATE TABLE absences (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        garden_name TEXT NOT NULL,
+                        date TEXT NOT NULL,
+                        start_time TEXT NOT NULL,
+                        end_time TEXT NOT NULL,
+                        status TEXT DEFAULT 'OPEN',
+                        assigned_substitute_id INTEGER,
+                        requirements TEXT DEFAULT ''
+                    )
+                    """
+                )
+                legacy_conn.commit()
+            finally:
+                legacy_conn.close()
 
+            gw = DatabaseGateway(db_path)
+            with gw._managed_connection() as conn:
+                columns = {
+                    row[1]
+                    for row in conn.execute("PRAGMA table_info(absences)").fetchall()
+                }
+            self.assertIn("absent_staff_member", columns)
+            self.assertIn("notes", columns)
+
+            absence = AbsenceRequest(
+                garden_name="גן שקד",
+                date="2026-12-02",
+                start_time="08:00",
+                end_time="14:00",
+                requirements=["עזרה ראשונה"],
+                absent_staff_member="דנה לוי",
+                notes="יום טיול",
+            )
+            absence_id = gw.create_absence(absence)
+            loaded = gw.get_absence(absence_id)
+
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded.absent_staff_member, "דנה לוי")
+            self.assertEqual(loaded.notes, "יום טיול")
+            self.assertEqual(loaded.requirements, ["עזרה ראשונה"])
+
+    # ------------------------------------------------------------------
+    # Test 6: File SQLite connections roll back and close on query error
+    # ------------------------------------------------------------------
+    def test_managed_connection_rolls_back_and_closes_on_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "error_close.db")
+            gw = DatabaseGateway(db_path)
+            real_conn = gw.get_connection()
+            events = {"committed": False, "rolled_back": False, "closed": False}
+
+            class _TrackingConn:
+                def cursor(self):
+                    return real_conn.cursor()
+
+                def commit(self):
+                    events["committed"] = True
+                    return real_conn.commit()
+
+                def rollback(self):
+                    events["rolled_back"] = True
+                    return real_conn.rollback()
+
+                def close(self):
+                    events["closed"] = True
+                    return real_conn.close()
+
+            try:
+                with patch.object(gw, "get_connection", return_value=_TrackingConn()):
+                    with self.assertRaises(sqlite3.OperationalError):
+                        with gw._managed_connection() as conn:
+                            conn.cursor().execute("SELECT * FROM nonexistent_table")
+
+                self.assertFalse(events["committed"])
+                self.assertTrue(events["rolled_back"])
+                self.assertTrue(events["closed"])
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    real_conn.execute("SELECT 1")
+            finally:
+                try:
+                    real_conn.close()
+                except Exception:
+                    pass
 if __name__ == "__main__":
     unittest.main()

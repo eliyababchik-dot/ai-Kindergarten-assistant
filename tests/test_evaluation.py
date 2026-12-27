@@ -1,6 +1,9 @@
+from pathlib import Path
+from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+from source.dialogue_agent import DialogueAgent
 from source.evaluate_agent import (
     REQUIRED_CATEGORIES,
     evaluate_classification,
@@ -10,10 +13,14 @@ from source.evaluate_agent import (
 )
 from source.models import ExtractedConstraints
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATASET_PATH = str(REPO_ROOT / "evals" / "eval_dataset.json")
+DIALOGUE_AGENT_PATH = str(REPO_ROOT / "source" / "dialogue_agent.py")
+
 
 class TestEvaluationSuite(unittest.TestCase):
     def test_load_dataset_covers_all_categories(self):
-        dataset = load_eval_dataset("evals/eval_dataset.json")
+        dataset = load_eval_dataset(DATASET_PATH)
         cases = dataset["classification_cases"]
         self.assertGreaterEqual(len(cases), 12)
 
@@ -22,11 +29,11 @@ class TestEvaluationSuite(unittest.TestCase):
             self.assertIn(required, present_categories)
 
     def test_no_prompt_leakage_passes_on_project_dataset(self):
-        dataset = load_eval_dataset("evals/eval_dataset.json")
-        validate_no_prompt_leakage(dataset, "source/dialogue_agent.py")
+        dataset = load_eval_dataset(DATASET_PATH)
+        validate_no_prompt_leakage(dataset, DIALOGUE_AGENT_PATH)
 
     def test_no_prompt_leakage_raises_on_overlap(self):
-        with open("source/dialogue_agent.py", "r", encoding="utf-8-sig") as f:
+        with open(DIALOGUE_AGENT_PATH, "r", encoding="utf-8-sig") as f:
             source_lines = [line.strip() for line in f if len(line.strip()) > 15]
         self.assertTrue(len(source_lines) > 0)
 
@@ -42,7 +49,7 @@ class TestEvaluationSuite(unittest.TestCase):
             ]
         }
         with self.assertRaises(ValueError):
-            validate_no_prompt_leakage(leaked_dataset, "source/dialogue_agent.py")
+            validate_no_prompt_leakage(leaked_dataset, DIALOGUE_AGENT_PATH)
 
     def test_evaluate_classification_metrics_and_failures(self):
         mock_agent = MagicMock()
@@ -106,6 +113,53 @@ class TestEvaluationSuite(unittest.TestCase):
         self.assertFalse(bad_report["passed"])
         self.assertIn("גן שקד", bad_report["missing_required_terms"])
         self.assertIn("חניה חינם", bad_report["found_forbidden_terms"])
+
+    @patch("source.dialogue_agent._get_llm_client")
+    def test_evaluate_free_text_response_invokes_llm_judge(self, mock_get_client):
+        mock_response = MagicMock()
+        mock_response.choices = [
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content='{"score": 5, "reason": "Clear and polite Hebrew message"}'
+                )
+            )
+        ]
+        mock_response.usage = SimpleNamespace(
+            prompt_tokens=50,
+            completion_tokens=15,
+            prompt_tokens_details=None,
+        )
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = mock_response
+        mock_get_client.return_value = mock_client
+
+        live_agent = DialogueAgent(stub_mode=False)
+        report = evaluate_free_text_response(
+            "היי חן! נשמח לעזרתך מחר בגן שקד בין השעות 08:00-14:00. תוכלי להגיע?",
+            required_terms=["גן שקד", "08:00"],
+            forbidden_terms=["חניה חינם"],
+            agent=live_agent,
+            use_llm_judge=True,
+        )
+
+        self.assertTrue(report["passed"])
+        mock_get_client.assert_called_once()
+        mock_client.chat.completions.create.assert_called_once()
+
+    @patch("source.dialogue_agent._get_llm_client")
+    def test_evaluate_free_text_response_skips_llm_judge_in_stub_mode(
+        self, mock_get_client
+    ):
+        stub_agent = DialogueAgent(stub_mode=True)
+        report = evaluate_free_text_response(
+            "היי חן! נשמח לעזרתך מחר בגן שקד בין השעות 08:00-14:00.",
+            required_terms=["גן שקד"],
+            agent=stub_agent,
+            use_llm_judge=True,
+        )
+
+        self.assertTrue(report["passed"])
+        mock_get_client.assert_not_called()
 
 
 if __name__ == "__main__":

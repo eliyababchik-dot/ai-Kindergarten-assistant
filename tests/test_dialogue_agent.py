@@ -17,19 +17,24 @@ from source.models import (
     ReplyExtractionSchema,
 )
 from source.dialogue_agent import (
+    MAX_CHAT_HISTORY_MESSAGES,
     DialogueAgent,
     _clean_model_output,
     _enforce_deterministic_constraints,
     _extract_status_alternatives,
     _extract_status_confidence,
     _extract_token_usage,
+    _get_llm_client,
+    _llm_client_cache,
     _parse_llm_constraints,
     _parse_pydantic_from_raw,
     _resolve_classifier_model,
     _resolve_outreach_model,
+    classify_reply_with_tools,
     confirm_arrival_dialogue,
     continue_conversation,
     generate_outreach_message,
+    generate_tool_aware_reply,
 )
 
 
@@ -310,7 +315,7 @@ class TestDialogueAgent(unittest.TestCase):
         self.assertEqual(call_kwargs["response_format"], ReplyExtractionSchema)
         self.assertEqual(call_kwargs["temperature"], 0.0)
         self.assertEqual(call_kwargs["seed"], 42)
-        self.assertEqual(call_kwargs["max_tokens"], 80)
+        self.assertEqual(call_kwargs["max_tokens"], 256)
         self.assertTrue(call_kwargs["logprobs"])
         self.assertEqual(call_kwargs["top_logprobs"], 3)
 
@@ -539,7 +544,7 @@ class TestDialogueAgent(unittest.TestCase):
     def test_pydantic_schema_validation(self):
         """Verify ReplyExtractionSchema validates allowed categories and rejects invalid ones."""
         # Allowed statuses
-        for valid_status in ("CONFIRMED", "DECLINED", "CONDITIONAL"):
+        for valid_status in ("CONFIRMED", "DECLINED", "CONDITIONAL", "PENDING"):
             schema = ReplyExtractionSchema(
                 status=valid_status,
                 arrival_time="08:30" if valid_status == "CONDITIONAL" else None,
@@ -729,6 +734,207 @@ class TestDialogueAgent(unittest.TestCase):
         self.assertIn("אבדוק עם הרכזת", reply)
         self.assertEqual(agent.total_calls, 1)
         self.assertEqual(agent.get_usage_summary()["total_calls"], 1)
+
+    def test_bound_chat_history_in_continue_conversation(self):
+        """Verify continue_conversation keeps only the last MAX_CHAT_HISTORY_MESSAGES turns."""
+        from unittest.mock import patch
+
+        long_history = [
+            {"role": "user" if i % 2 == 0 else "assistant", "content": f"turn-{i}"}
+            for i in range(16)
+        ]
+        long_ctx = type(self.context)(
+            candidate_name=self.context.candidate_name,
+            garden_name=self.context.garden_name,
+            shift_date=self.context.shift_date,
+            shift_hours=self.context.shift_hours,
+            chat_history=long_history,
+        )
+
+        mock_response = MagicMock()
+        mock_response.choices = [
+            SimpleNamespace(
+                message=SimpleNamespace(content="אבדוק מול הרכזת ואחזור אלייך."),
+                logprobs=None,
+            )
+        ]
+        mock_response.usage = SimpleNamespace(
+            prompt_tokens=100,
+            completion_tokens=20,
+            prompt_tokens_details=None,
+        )
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = mock_response
+
+        with patch("source.dialogue_agent._get_llm_client", return_value=mock_client):
+            continue_conversation(long_ctx, "יש חניה צמודה?", stub_mode=False)
+
+        messages = mock_client.chat.completions.create.call_args[1]["messages"]
+        self.assertEqual(messages[0]["role"], "system")
+        self.assertEqual(len(messages[1:-1]), MAX_CHAT_HISTORY_MESSAGES)
+        self.assertEqual(messages[1]["content"], "turn-6")
+        self.assertEqual(messages[-2]["content"], "turn-15")
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertIn("יש חניה צמודה?", messages[-1]["content"])
+
+    def test_bound_chat_history_in_generate_tool_aware_reply(self):
+        """Verify generate_tool_aware_reply keeps only the last MAX_CHAT_HISTORY_MESSAGES turns."""
+        from unittest.mock import patch
+
+        long_history = [
+            {"role": "user" if i % 2 == 0 else "assistant", "content": f"turn-{i}"}
+            for i in range(16)
+        ]
+        long_ctx = type(self.context)(
+            candidate_name=self.context.candidate_name,
+            garden_name=self.context.garden_name,
+            shift_date=self.context.shift_date,
+            shift_hours=self.context.shift_hours,
+            chat_history=long_history,
+        )
+
+        mock_response = MagicMock()
+        mock_response.choices = [
+            SimpleNamespace(
+                message=SimpleNamespace(content="אבדוק מול הרכזת.", tool_calls=None),
+                logprobs=None,
+            )
+        ]
+        mock_response.usage = SimpleNamespace(
+            prompt_tokens=100,
+            completion_tokens=20,
+            prompt_tokens_details=None,
+        )
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = mock_response
+
+        with patch("source.dialogue_agent._get_llm_client", return_value=mock_client):
+            generate_tool_aware_reply(long_ctx, "יש חניה?", stub_mode=False)
+
+        messages = mock_client.chat.completions.create.call_args[1]["messages"]
+        self.assertEqual(messages[0]["role"], "system")
+        self.assertEqual(len(messages[1:-1]), MAX_CHAT_HISTORY_MESSAGES)
+        self.assertEqual(messages[1]["content"], "turn-6")
+        self.assertEqual(messages[-2]["content"], "turn-15")
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertIn("יש חניה?", messages[-1]["content"])
+
+    def test_bound_chat_history_in_classify_reply_with_tools(self):
+        """Verify classify_reply_with_tools keeps only the last MAX_CHAT_HISTORY_MESSAGES turns."""
+        from unittest.mock import patch
+
+        long_history = [
+            {"role": "user" if i % 2 == 0 else "assistant", "content": f"turn-{i}"}
+            for i in range(16)
+        ]
+        long_ctx = type(self.context)(
+            candidate_name=self.context.candidate_name,
+            garden_name=self.context.garden_name,
+            shift_date=self.context.shift_date,
+            shift_hours=self.context.shift_hours,
+            chat_history=long_history,
+        )
+
+        mock_response = MagicMock()
+        mock_response.choices = [
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content="",
+                    tool_calls=[
+                        SimpleNamespace(
+                            id="tc_1",
+                            type="function",
+                            function=SimpleNamespace(
+                                name="intent_conditional_arrival",
+                                arguments='{"arrival_time": "08:30", "notes": "מאחרת"}',
+                            ),
+                        )
+                    ],
+                ),
+                logprobs=None,
+            )
+        ]
+        mock_response.usage = SimpleNamespace(
+            prompt_tokens=90,
+            completion_tokens=15,
+            prompt_tokens_details=None,
+        )
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = mock_response
+
+        with patch("source.dialogue_agent._get_llm_client", return_value=mock_client):
+            classify_reply_with_tools(long_ctx, "אגיע ב-08:30", stub_mode=False)
+
+        messages = mock_client.chat.completions.create.call_args[1]["messages"]
+        self.assertEqual(messages[0]["role"], "system")
+        self.assertEqual(len(messages[1:-1]), MAX_CHAT_HISTORY_MESSAGES)
+        self.assertEqual(messages[1]["content"], "turn-6")
+        self.assertEqual(messages[-2]["content"], "turn-15")
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertIn("אגיע ב-08:30", messages[-1]["content"])
+
+    def test_get_llm_client_reads_env_dynamically_and_caches_by_key(self):
+        """Verify _get_llm_client reads env vars dynamically and caches clients by (base_url, api_key)."""
+        import os
+        from unittest.mock import patch
+
+        saved_cache = dict(_llm_client_cache)
+        _llm_client_cache.clear()
+        try:
+            with patch(
+                "source.dialogue_agent.OpenAI",
+                side_effect=lambda **kw: MagicMock(init_kwargs=kw),
+            ) as mock_openai:
+                with patch.dict(
+                    os.environ,
+                    {"OPENAI_BASE_URL": "http://first.local/v1/", "OPENAI_API_KEY": "key-1"},
+                    clear=False,
+                ):
+                    c1_first = _get_llm_client()
+                    c1_second = _get_llm_client()
+
+                with patch.dict(
+                    os.environ,
+                    {"OPENAI_BASE_URL": "http://second.local/v1/", "OPENAI_API_KEY": "key-2"},
+                    clear=False,
+                ):
+                    c2 = _get_llm_client()
+
+                with patch.dict(
+                    os.environ,
+                    {"OPENAI_BASE_URL": "http://first.local/v1/", "OPENAI_API_KEY": "key-1"},
+                    clear=False,
+                ):
+                    c1_third = _get_llm_client()
+
+            self.assertIs(c1_first, c1_second)
+            self.assertIs(c1_first, c1_third)
+            self.assertIsNot(c1_first, c2)
+            self.assertEqual(mock_openai.call_count, 2)
+            mock_openai.assert_any_call(
+                base_url="http://first.local/v1/", api_key="key-1"
+            )
+            mock_openai.assert_any_call(
+                base_url="http://second.local/v1/", api_key="key-2"
+            )
+        finally:
+            _llm_client_cache.clear()
+            _llm_client_cache.update(saved_cache)
+
+    def test_dialogue_agent_client_property(self):
+        """Verify DialogueAgent.client returns None in stub mode and _get_llm_client() in live mode."""
+        from unittest.mock import patch
+
+        stub_agent = DialogueAgent(stub_mode=True)
+        self.assertIsNone(stub_agent.client)
+
+        sentinel_client = MagicMock()
+        with patch(
+            "source.dialogue_agent._get_llm_client", return_value=sentinel_client
+        ) as mock_get_client:
+            live_agent = DialogueAgent(stub_mode=False)
+            self.assertIs(live_agent.client, sentinel_client)
+            mock_get_client.assert_called_once()
 
 
 if __name__ == "__main__":

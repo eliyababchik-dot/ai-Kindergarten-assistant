@@ -219,14 +219,14 @@ def is_unambiguous_confirmation(reply_text: str, awaiting_coordinator: bool = Fa
         "\u05d0\u05d9\u05da", "\u05d0\u05e4\u05e9\u05e8", "\u05d9\u05db\u05d5\u05dc \u05dc\u05d4\u05d9\u05d5\u05ea",
         "\u05db\u05e8\u05d2\u05e2", "\u05e2\u05d3\u05d9\u05d9\u05df", "\u05d1\u05d4\u05de\u05e9\u05da",
         "\u05d0\u05e2\u05d3\u05db\u05df", "\u05d0\u05dd", "\u05d1\u05d8\u05d5\u05d7",
-        "\u05d9\u05d5\u05d3\u05e2",
+        "\u05d9\u05d5\u05d3\u05e2", "\u05d0\u05d9\u05d7\u05d5\u05e8", "\u05de\u05d5\u05e7\u05d3\u05dd",
     )
     if any(marker in clean for marker in doubt_markers):
         return False
 
     # Explicit commitment verbs (including standalone "יכולה" / "יכול" when zero doubt/negation exists)
     explicit_commitment = re.search(
-        r"(?:^|[\s,!\.\-])(?:\u05d0\u05e0\u05d9\s+)?\u05e9?(\u05de\u05d2\u05d9\u05e2\u05d4|\u05de\u05d2\u05d9\u05e2|\u05d0\u05d2\u05d9\u05e2|\u05de\u05d0\u05e9\u05e8\u05ea|\u05de\u05d0\u05e9\u05e8|\u05d0\u05d1\u05d5\u05d0|\u05e4\u05e0\u05d5\u05d9\u05d4|\u05e4\u05e0\u05d5\u05d9|\u05de\u05d5\u05db\u05e0\u05d4|\u05de\u05d5\u05db\u05df|\u05de\u05e1\u05db\u05d9\u05de\u05d4|\u05de\u05e1\u05db\u05d9\u05dd|\u05dc\u05d5\u05e7\u05d7\u05ea|\u05dc\u05d5\u05e7\u05d7|\u05d9\u05db\u05d5\u05dc\u05d4|\u05d9\u05db\u05d5\u05dc)(?:$|[\s,!\.\-])",
+        r"(?:^|[\s,!\.\-])(?:\u05d0\u05e0\u05d9\s+)?\u05e9?(\u05d1\u05d0\u05d4|\u05de\u05d2\u05d9\u05e2\u05d4|\u05de\u05d2\u05d9\u05e2|\u05d0\u05d2\u05d9\u05e2|\u05de\u05d0\u05e9\u05e8\u05ea|\u05de\u05d0\u05e9\u05e8|\u05d0\u05d1\u05d5\u05d0|\u05e4\u05e0\u05d5\u05d9\u05d4|\u05e4\u05e0\u05d5\u05d9|\u05de\u05d5\u05db\u05e0\u05d4|\u05de\u05d5\u05db\u05df|\u05de\u05e1\u05db\u05d9\u05de\u05d4|\u05de\u05e1\u05db\u05d9\u05dd|\u05dc\u05d5\u05e7\u05d7\u05ea|\u05dc\u05d5\u05e7\u05d7|\u05d9\u05db\u05d5\u05dc\u05d4|\u05d9\u05db\u05d5\u05dc)(?:$|[\s,!\.\-])",
         clean,
     )
     if explicit_commitment:
@@ -234,6 +234,10 @@ def is_unambiguous_confirmation(reply_text: str, awaiting_coordinator: bool = Fa
 
     if awaiting_coordinator:
         return False
+
+    # Emoji-only affirmation. Fillers such as "תודה" or "סבבה" still fail above.
+    if "👍" in clean and re.fullmatch(r"(?:👍|[!！.。\s])+", clean):
+        return True
 
     # Short standalone affirmative replies ("כן", "בטח", "בוודאי", "בשמחה", "סגור", "מתאים", etc.)
     standalone_yes = re.match(

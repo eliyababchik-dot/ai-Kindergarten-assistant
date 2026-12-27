@@ -7,7 +7,8 @@ managing table creation, candidate filtering queries, and atomic status updates.
 import datetime
 import json
 import sqlite3
-from typing import List, Optional
+from contextlib import contextmanager
+from typing import Iterator, List, Optional
 
 try:
     from source.models import (
@@ -62,8 +63,31 @@ class DatabaseGateway:
         conn.row_factory = sqlite3.Row
         return conn
 
-    def initialize_schema(self) -> None:
+    @contextmanager
+    def _managed_connection(self) -> Iterator[sqlite3.Connection]:
+        """Commit on success, roll back on error, and always close file connections.
+
+        In-memory connections stay open so later calls share the same database.
+        """
         conn = self.get_connection()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            if self.db_path != ":memory:":
+                conn.close()
+
+    def initialize_schema(self) -> None:
+        with self._managed_connection() as conn:
+            self._initialize_schema(conn)
+
+    def _initialize_schema(self, conn: sqlite3.Connection) -> None:
         cursor = conn.cursor()
 
         cursor.execute("""
@@ -114,9 +138,22 @@ class DatabaseGateway:
             status TEXT DEFAULT 'OPEN',
             assigned_substitute_id INTEGER,
             requirements TEXT DEFAULT '',
+            absent_staff_member TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
             FOREIGN KEY (assigned_substitute_id) REFERENCES substitutes (id)
         )
         """)
+
+        cursor.execute("PRAGMA table_info(absences)")
+        absence_columns = {row[1] for row in cursor.fetchall()}
+        if "absent_staff_member" not in absence_columns:
+            cursor.execute(
+                "ALTER TABLE absences ADD COLUMN absent_staff_member TEXT DEFAULT ''"
+            )
+        if "notes" not in absence_columns:
+            cursor.execute(
+                "ALTER TABLE absences ADD COLUMN notes TEXT DEFAULT ''"
+            )
 
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS substitute_availability (
@@ -127,12 +164,12 @@ class DatabaseGateway:
             FOREIGN KEY (substitute_id) REFERENCES substitutes (id)
         )
         """)
-        conn.commit()
-        if self.db_path != ":memory:":
-            conn.close()
 
     def save_substitute(self, substitute: Substitute) -> int:
-        conn = self.get_connection()
+        with self._managed_connection() as conn:
+            return self._save_substitute(conn, substitute)
+
+    def _save_substitute(self, conn: sqlite3.Connection, substitute: Substitute) -> int:
         cursor = conn.cursor()
 
         certs_json = json.dumps(substitute.certifications, ensure_ascii=False)
@@ -177,9 +214,6 @@ class DatabaseGateway:
         )
         sub_id = int(substitute.id) if substitute.id is not None else cursor.lastrowid
         substitute.id = sub_id
-        conn.commit()
-        if self.db_path != ":memory:":
-            conn.close()
         return sub_id
 
     def update_substitute_schedule(
@@ -200,71 +234,88 @@ class DatabaseGateway:
             params.append(available_end.strip())
         params.append(int(substitute_id))
 
-        conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            f"UPDATE substitutes SET {', '.join(set_clauses)} WHERE id = ?",
-            tuple(params),
-        )
-        conn.commit()
-        if self.db_path != ":memory:":
-            conn.close()
+        with self._managed_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                f"UPDATE substitutes SET {', '.join(set_clauses)} WHERE id = ?",
+                tuple(params),
+            )
 
     def save_distances(self, distances: List[GardenDistance]) -> None:
         records = [
             (dist.substitute_id, dist.garden_name, dist.distance_km)
             for dist in distances
         ]
-        conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.executemany(
-            """
-            INSERT INTO substitute_distances (substitute_id, garden_name, distance_km)
-            VALUES (?, ?, ?)
-            """,
-            records,
-        )
-        conn.commit()
-        if self.db_path != ":memory:":
-            conn.close()
+        with self._managed_connection() as conn:
+            cursor = conn.cursor()
+            cursor.executemany(
+                """
+                INSERT INTO substitute_distances (substitute_id, garden_name, distance_km)
+                VALUES (?, ?, ?)
+                """,
+                records,
+            )
 
     def set_availability(self, substitute_id: int, date: str, is_available: bool) -> None:
-        conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            INSERT INTO substitute_availability (substitute_id, date, is_available)
-            VALUES (?, ?, ?)
-            """,
-            (substitute_id, date, 1 if is_available else 0),
-        )
-        conn.commit()
-        if self.db_path != ":memory:":
-            conn.close()
+        with self._managed_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                INSERT INTO substitute_availability (substitute_id, date, is_available)
+                VALUES (?, ?, ?)
+                """,
+                (substitute_id, date, 1 if is_available else 0),
+            )
 
     def create_absence(self, absence: AbsenceRequest) -> int:
-        conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            INSERT INTO absences (garden_name, date, start_time, end_time, status, requirements)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                absence.garden_name,
-                absence.date,
-                absence.start_time,
-                absence.end_time,
-                absence.status,
-                ",".join(absence.requirements),
-            ),
-        )
-        absence_id = cursor.lastrowid
-        absence.absence_id = absence_id
-        conn.commit()
-        if self.db_path != ":memory:":
-            conn.close()
-        return absence_id
+        with self._managed_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                INSERT INTO absences (
+                    garden_name, date, start_time, end_time, status, requirements,
+                    absent_staff_member, notes
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    absence.garden_name,
+                    absence.date,
+                    absence.start_time,
+                    absence.end_time,
+                    absence.status,
+                    ",".join(absence.requirements),
+                    (absence.absent_staff_member or "").strip(),
+                    (absence.notes or "").strip(),
+                ),
+            )
+            absence_id = cursor.lastrowid
+            absence.absence_id = absence_id
+            return absence_id
+
+    def get_absence(self, absence_id: int) -> Optional[AbsenceRequest]:
+        """Return one absence, including absent_staff_member and notes."""
+        with self._managed_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM absences WHERE id = ?", (absence_id,))
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            requirements = [
+                part for part in (row["requirements"] or "").split(",") if part
+            ]
+            return AbsenceRequest(
+                garden_name=row["garden_name"],
+                date=row["date"],
+                start_time=row["start_time"],
+                end_time=row["end_time"],
+                absence_id=row["id"],
+                status=row["status"] or "OPEN",
+                assigned_substitute_id=row["assigned_substitute_id"],
+                requirements=requirements,
+                absent_staff_member=row["absent_staff_member"] or "",
+                notes=row["notes"] or "",
+            )
 
     def get_candidates_for_garden(
         self,
@@ -309,10 +360,10 @@ class DatabaseGateway:
         GROUP BY s.id
         """
 
-        conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(query, params)
-        rows = cursor.fetchall()
+        with self._managed_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(query, params)
+            rows = [dict(row) for row in cursor.fetchall()]
 
         results = []
         for row in rows:
@@ -349,25 +400,20 @@ class DatabaseGateway:
                 )
             )
 
-        if self.db_path != ":memory:":
-            conn.close()
         return results
 
     def update_assignment(
         self, absence_id: int, substitute_id: int, status: str = "FILLED"
     ) -> bool:
-        conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            UPDATE absences
-            SET status = ?, assigned_substitute_id = ?
-            WHERE id = ? AND status != 'FILLED'
-            """,
-            (status, substitute_id, absence_id),
-        )
-        affected = cursor.rowcount
-        conn.commit()
-        if self.db_path != ":memory:":
-            conn.close()
-        return affected > 0
+        with self._managed_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE absences
+                SET status = ?, assigned_substitute_id = ?
+                WHERE id = ? AND status != 'FILLED'
+                """,
+                (status, substitute_id, absence_id),
+            )
+            affected = cursor.rowcount
+            return affected > 0
