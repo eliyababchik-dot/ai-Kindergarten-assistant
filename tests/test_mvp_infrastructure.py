@@ -270,7 +270,7 @@ class TestMVPInfrastructure(unittest.TestCase):
             reply_text="כן, אוכל להגיע ב-08:25",
             use_llm=False,
         )
-        self.assertEqual(reply_res["action"], "ASSIGNED")
+        self.assertEqual(reply_res["action"], "NEGOTIATE_FULL_SHIFT")
         self.assertEqual(reply_res["thread"]["delay_minutes"], 25)
         self.assertEqual(reply_res["thread"]["arrival_time"], "08:25")
 
