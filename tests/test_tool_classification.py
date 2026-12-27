@@ -47,7 +47,7 @@ class TestIntentClassificationToolsSchema(unittest.TestCase):
     def test_intent_classification_tools_strict_schema_validity(self):
         expected_params = {
             "intent_confirm_shift": {"notes"},
-            "intent_conditional_arrival": {"arrival_time", "notes"},
+            "intent_conditional_arrival": {"arrival_time", "departure_time", "notes"},
             "intent_decline_shift": {"reason"},
             "intent_ask_question": {"question_text"},
             "intent_pending_or_polite": {"notes"},

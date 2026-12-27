@@ -46,7 +46,7 @@ class TestToolSchemasAndDispatch(unittest.TestCase):
 
     def setUp(self) -> None:
         self._previous_store = data_store.get_default_store()
-        self.store = LiveDataStore()
+        self.store = LiveDataStore(json_path=None)
         data_store.set_default_store(self.store)
 
     def tearDown(self) -> None:
@@ -160,7 +160,7 @@ class TestToolCallingLoop(unittest.TestCase):
 
     def setUp(self) -> None:
         self._previous_store = data_store.get_default_store()
-        self.store = LiveDataStore()
+        self.store = LiveDataStore(json_path=None)
         data_store.set_default_store(self.store)
         self.context = DialogueContext(
             candidate_name="חן כהן",

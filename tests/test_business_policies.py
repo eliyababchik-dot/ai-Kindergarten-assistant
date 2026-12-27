@@ -10,6 +10,7 @@ from source.dashboard import _compose_bot_reply
 from source.data_store import LiveDataStore
 from source.dialogue_agent import generate_tool_aware_reply
 from source.models import DialogueContext, ExtractedConstraints
+from source.outreach_manager import approve_partial_offer_by_coordinator
 from source.tools import (
     MAX_AUTO_APPROVE_DELAY_MINUTES,
     assign_substitute_to_shift,
@@ -23,7 +24,7 @@ class TestBusinessPolicies(unittest.TestCase):
 
     def setUp(self) -> None:
         self._previous_store = data_store.get_default_store()
-        self.store = LiveDataStore()
+        self.store = LiveDataStore(json_path=None)
         data_store.set_default_store(self.store)
 
     def tearDown(self) -> None:
@@ -168,15 +169,19 @@ class TestBusinessPolicies(unittest.TestCase):
         ctx = DialogueContext(
             candidate_name="חן כהן",
             garden_name="גן שקד",
-            shift_date="2026-11-22",
-            shift_hours="08:00-14:00",
+            shift_date="2026-11-30",
+            shift_hours="08:30-14:00",
         )
         generate_tool_aware_reply(ctx, "אוכל להגיע ב-08:45", stub_mode=False)
 
         messages = mock_client.chat.completions.create.call_args[1]["messages"]
         sys_prompt = messages[0]["content"]
         self.assertIn("check_shift_eligibility", sys_prompt)
-        self.assertNotIn("30", sys_prompt)
+        self.assertIn("2026-11-30", sys_prompt)
+        self.assertIn("08:30", sys_prompt)
+        self.assertNotRegex(sys_prompt, r"30\s*דקות")
+        self.assertNotIn("איחור של 30", sys_prompt)
+        self.assertNotIn("עד 30", sys_prompt)
 
     def test_dashboard_conditional_arrival_policy_enforcement(self):
         ctx = DialogueContext(
@@ -213,6 +218,41 @@ class TestBusinessPolicies(unittest.TestCase):
         shift = self.store.get_shift("גן שקד", "2026-11-22")
         self.assertEqual(shift["status"], "ASSIGNED")
         self.assertEqual(shift["arrival_time"], "08:20")
+
+    def test_coordinator_partial_offer_approval_keeps_late_arrival(self):
+        thread = self.store.create_outreach_thread(
+            absence_code="ABS-PARTIAL",
+            garden_name="גן שקד",
+            shift_date="2026-11-23",
+            shift_hours="08:00-14:00",
+            rank=1,
+            substitute_id=1,
+            candidate_name="חן כהן",
+            candidate_phone="050-1111111",
+            score=48.0,
+            initial_message="הזמנה למשמרת",
+        )
+        self.store.append_outreach_message(
+            thread_id=thread["thread_id"],
+            sender="candidate",
+            text="אוכל להגיע רק ב-08:45",
+            new_status="PARTIAL_OFFER",
+            extracted_constraints={
+                "willingness": "PARTIAL_OFFER",
+                "arrival_time": "08:45",
+                "delay_minutes": 45,
+                "notes": "איחור של 45 דקות",
+            },
+        )
+
+        result = approve_partial_offer_by_coordinator(thread["thread_id"])
+        self.assertEqual(result["action"], "ASSIGNED")
+        self.assertIn("08:45", result["bot_reply"])
+
+        shift = self.store.get_shift("גן שקד", "2026-11-23")
+        self.assertEqual(shift["status"], "ASSIGNED")
+        self.assertEqual(shift["assigned_candidate"], "חן כהן")
+        self.assertEqual(shift["arrival_time"], "08:45")
 
 
 if __name__ == "__main__":
