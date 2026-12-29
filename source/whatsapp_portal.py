@@ -963,7 +963,6 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
       <div class="quick-replies hidden" id="quickReplies">
         <button type="button" class="qr-chip" data-text="כן, מאשרת הגעה בזמן!">מאשרת הגעה</button>
         <button type="button" class="qr-chip" data-text="אוכל להגיע ב-08:15">אגיע ב-08:15</button>
-        <button type="button" class="qr-chip" data-text="איפה יש חניה ליד הגן?">שאלה על חניה</button>
         <button type="button" class="qr-chip" data-text="לצערי לא פנויה היום">לא פנויה</button>
       </div>
 

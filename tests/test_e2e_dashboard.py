@@ -451,6 +451,10 @@ class TestSubstitutePortalPhase2(unittest.TestCase):
                 self.assertIn("שיבוצית מקלידה...", html)
                 self.assertIn("data-pick-name=", html)
                 self.assertNotIn("onclick=", html)
+                self.assertNotIn("שאלה על חניה", html)
+                self.assertNotIn("איפה יש חניה ליד הגן?", html)
+                for chip_label in ("מאשרת הגעה", "אגיע ב-08:15", "לא פנויה"):
+                    self.assertIn(chip_label, html)
                 self.assertEqual(re.findall(r"__[A-Z_]+__", html), [])
 
     def test_whatsapp_portal_api_reply_flow_end_to_end(self):
