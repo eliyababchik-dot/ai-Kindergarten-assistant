@@ -26,6 +26,7 @@ from source.data_store import (
     get_default_store,
     set_default_store,
 )
+from source.models import ScoringWeights
 from source.outreach_manager import (
     approve_partial_offer_by_coordinator,
     dispatch_absence_pipeline,
@@ -905,7 +906,38 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-weight: 700;
     margin-bottom: 5px;
     color: var(--text);
+    gap: 6px;
   }
+  .score-top-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .score-info-btn {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid rgba(27, 39, 51, 0.16);
+    background: #FFFFFF;
+    color: var(--text-soft);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .score-info-btn:hover, .score-info-btn[aria-expanded="true"] {
+    background: var(--sky-soft);
+    color: #1678A8;
+    border-color: rgba(47, 174, 229, 0.45);
+  }
+  .score-value.tier-high { color: #0F7F6C; }
+  .score-value.tier-mid { color: #1678A8; }
+  .score-value.tier-low { color: #9C6509; }
   .score-bar-track {
     width: 100%;
     height: 8px;
@@ -918,6 +950,64 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     border-radius: var(--radius-pill);
     background: linear-gradient(90deg, #2FAEE5 0%, #149A83 100%);
     transition: width 0.3s ease;
+  }
+  .score-bar-fill.score-high {
+    background: linear-gradient(90deg, #2FAEE5 0%, #149A83 100%);
+  }
+  .score-bar-fill.score-mid {
+    background: linear-gradient(90deg, #74CCF2 0%, #2FAEE5 100%);
+  }
+  .score-bar-fill.score-low {
+    background: linear-gradient(90deg, #F8D186 0%, #F6B74C 100%);
+  }
+  .score-info-popover {
+    position: fixed;
+    z-index: 150;
+    width: 295px;
+    max-width: calc(100vw - 24px);
+    background: #FFFFFF;
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    box-shadow: var(--shadow-lg);
+    padding: 13px 15px;
+    font-size: 12.5px;
+    color: var(--text-soft);
+    display: none;
+  }
+  .score-info-popover.open { display: block; }
+  .score-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .score-pop-head strong {
+    font-size: 13.5px;
+    color: var(--text);
+  }
+  .score-pop-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .score-pop-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .score-pop-note {
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid var(--hairline);
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.4;
   }
   .score-breakdown {
     font-size: 11px;
@@ -980,13 +1070,141 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     cursor: pointer;
     flex-shrink: 0;
     box-shadow: 0 5px 14px rgba(20, 154, 131, 0.28);
-    transition: transform 0.12s ease, background 0.15s ease;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
   .chat-launch-btn:hover {
     background: var(--primary-dark);
     transform: translateY(-1px) scale(1.04);
   }
+  .chat-launch-btn.ranked-only {
+    background: #FFFFFF;
+    color: #5E7081;
+    border: 1.5px solid rgba(27, 39, 51, 0.16);
+    box-shadow: none;
+  }
+  .chat-launch-btn.ranked-only:hover {
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+    border-color: rgba(20, 154, 131, 0.45);
+  }
   .chat-launch-btn svg { width: 17px; height: 17px; }
+
+  .rank-expand-btn {
+    margin-top: 9px;
+    width: 100%;
+    border: 1px dashed rgba(20, 154, 131, 0.32);
+    background: #F6FBF9;
+    color: var(--primary-dark);
+    border-radius: 12px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .rank-expand-btn:hover {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+  }
+
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 13px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--hairline);
+    background: #FFFFFF;
+    color: var(--text-soft);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(27, 39, 51, 0.03);
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .filter-chip:hover {
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+  }
+  .filter-chip.active {
+    background: var(--primary);
+    color: #FFFFFF;
+    border-color: var(--primary);
+    font-weight: 700;
+    box-shadow: 0 5px 14px rgba(20, 154, 131, 0.22);
+  }
+  .filter-chip.compact {
+    padding: 5px 11px;
+    font-size: 12px;
+  }
+  .filter-count {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: rgba(27, 39, 51, 0.07);
+    color: var(--text-soft);
+    min-width: 20px;
+    text-align: center;
+  }
+  .filter-chip.active .filter-count {
+    background: rgba(255, 255, 255, 0.24);
+    color: #FFFFFF;
+  }
+  .roster-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+  }
+  .roster-filter-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .roster-filter-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-left: 3px;
+  }
+
+  .cert-pill {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    margin: 2px 0 2px 4px;
+    white-space: nowrap;
+  }
+  .cert-fa { background: #E6F7F4; color: #0F7F6C; }
+  .cert-spec { background: #F3EEFC; color: #5D3FD3; }
+  .cert-early { background: #EAF6FD; color: #1678A8; }
+  .cert-other { background: #FEF7E8; color: #9C6509; }
+
+  @keyframes cardFocusPulse {
+    0% { box-shadow: 0 0 0 0 rgba(20, 154, 131, 0.42), var(--shadow-md); }
+    45% { box-shadow: 0 0 0 6px rgba(20, 154, 131, 0.20), var(--shadow-md); }
+    100% { box-shadow: 0 0 0 0 rgba(20, 154, 131, 0), var(--shadow-sm); }
+  }
+  .call-card.card-pulse {
+    animation: cardFocusPulse 1.8s ease-out;
+    border-color: rgba(20, 154, 131, 0.55);
+  }
 
   .excluded-note {
     margin-top: 11px;
@@ -1202,6 +1420,15 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     height: 100%;
     justify-content: flex-end;
     gap: 7px;
+    cursor: pointer;
+    padding: 4px 2px;
+    border-radius: 12px;
+    transition: background 0.15s ease, transform 0.12s ease;
+  }
+  .cov-col:hover, .cov-col:focus-visible {
+    background: rgba(20, 154, 131, 0.08);
+    transform: translateY(-2px);
+    outline: none;
   }
   .cov-val {
     font-size: 12.5px;
@@ -1296,18 +1523,57 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     cursor: pointer;
   }
   .btn-save-row {
-    background: var(--primary);
-    color: #FFFFFF;
-    border: none;
+    background: #EEF2F6;
+    color: #8492A0;
+    border: 1px solid var(--hairline);
     padding: 6px 13px;
     border-radius: var(--radius-pill);
     font-size: 12.5px;
     font-weight: 700;
-    cursor: pointer;
+    cursor: not-allowed;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   }
-  .btn-save-row:hover { background: var(--primary-dark); }
+  .btn-save-row.is-dirty {
+    background: var(--primary);
+    color: #FFFFFF;
+    border-color: var(--primary);
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(20, 154, 131, 0.25);
+  }
+  .btn-save-row.is-dirty:hover { background: var(--primary-dark); }
 
   /* ================= Weekly Calendar View ================= */
+  .cal-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 14px;
+    padding: 9px 14px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-pill);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-soft);
+    width: fit-content;
+  }
+  .cal-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .legend-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .legend-dot.prog { background: var(--amber); }
+  .legend-dot.decision { background: var(--cta); }
+  .legend-dot.filled { background: var(--primary); }
+  .legend-dot.today { background: var(--sky); }
+
   .calendar-grid {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1320,23 +1586,80 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     border-radius: var(--radius-card);
     padding: 14px;
     box-shadow: var(--shadow-sm);
-    min-height: 280px;
+    min-height: 290px;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease, background 0.16s ease;
+  }
+  .cal-col.is-today {
+    border-color: rgba(47, 174, 229, 0.50);
+    box-shadow: 0 8px 24px rgba(47, 174, 229, 0.12);
+    background: linear-gradient(180deg, #F5FBFF 0%, #FFFFFF 36%);
+  }
+  .cal-col.is-sub-match {
+    border-color: rgba(20, 154, 131, 0.55);
+    box-shadow: 0 0 0 3px rgba(20, 154, 131, 0.14), var(--shadow-sm);
+    background: linear-gradient(180deg, #F0FAF7 0%, #FFFFFF 42%);
+  }
+  .cal-col.is-sub-dim {
+    opacity: 0.48;
   }
   .cal-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 6px;
     padding-bottom: 10px;
     border-bottom: 1px solid var(--hairline);
   }
+  .cal-head-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
   .cal-head h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 700;
     color: var(--text);
+  }
+  .cal-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .today-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--sky-soft);
+    color: #1678A8;
+  }
+  .cal-add-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid var(--hairline);
+    background: #FFFFFF;
+    color: var(--cta);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .cal-add-btn:hover {
+    background: var(--cta);
+    color: #FFFFFF;
+    border-color: var(--cta);
   }
   .cal-avail-pill {
     font-size: 11px;
@@ -1353,27 +1676,54 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     margin-bottom: 4px;
   }
   .cal-shift-card {
+    width: 100%;
+    text-align: right;
     padding: 9px 10px;
     border-radius: 12px;
     background: #F7F9FB;
     border: 1px solid var(--hairline);
     font-size: 12px;
     line-height: 1.45;
+    cursor: pointer;
+    color: var(--text);
+    transition: transform 0.12s ease, box-shadow 0.14s ease, border-color 0.14s ease;
   }
-  .cal-shift-card.filled { background: var(--primary-soft); border-color: rgba(20, 154, 131, 0.20); }
-  .cal-shift-card.prog { background: var(--amber-soft); border-color: rgba(246, 183, 76, 0.28); }
+  .cal-shift-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 14px rgba(27, 39, 51, 0.08);
+    border-color: rgba(20, 154, 131, 0.35);
+  }
+  .cal-shift-card.filled { background: var(--primary-soft); border-color: rgba(20, 154, 131, 0.22); }
+  .cal-shift-card.prog { background: var(--amber-soft); border-color: rgba(246, 183, 76, 0.30); }
+  .cal-shift-card.decision { background: var(--cta-soft); border-color: rgba(244, 120, 82, 0.34); }
+  .cal-shift-card.is-today-shift {
+    box-shadow: inset -3px 0 0 var(--sky);
+  }
   .cal-sub-chips {
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
   }
   .cal-sub-chip {
+    border: 1px solid transparent;
     font-size: 11.5px;
     font-weight: 600;
     padding: 3px 8px;
     border-radius: var(--radius-pill);
     background: #F2F6FA;
     color: var(--text-soft);
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .cal-sub-chip:hover {
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+  }
+  .cal-sub-chip.is-selected {
+    background: var(--primary);
+    color: #FFFFFF;
+    border-color: var(--primary);
+    font-weight: 700;
   }
 
   /* ================= Settings View ================= */
@@ -1669,33 +2019,33 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
 
     <nav class="sidebar-nav">
-      <button type="button" class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+      <button type="button" class="nav-item active" data-view="dashboard">
         <span class="nav-item-main">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
           <span>לוח בקרה</span>
         </span>
       </button>
-      <button type="button" class="nav-item" data-view="live" onclick="switchView('live')">
+      <button type="button" class="nav-item" data-view="live">
         <span class="nav-item-main">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           <span>קריאות חיות</span>
         </span>
         <span class="nav-count" id="navLiveCount">0</span>
       </button>
-      <button type="button" class="nav-item" data-view="roster" onclick="switchView('roster')">
+      <button type="button" class="nav-item" data-view="roster">
         <span class="nav-item-main">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span>מאגר סייעות</span>
         </span>
         <span class="nav-count" id="navRosterCount">0</span>
       </button>
-      <button type="button" class="nav-item" data-view="calendar" onclick="switchView('calendar')">
+      <button type="button" class="nav-item" data-view="calendar">
         <span class="nav-item-main">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           <span>יומן שבועי</span>
         </span>
       </button>
-      <button type="button" class="nav-item" data-view="settings" onclick="switchView('settings')">
+      <button type="button" class="nav-item" data-view="settings">
         <span class="nav-item-main">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>הגדרות</span>
@@ -1716,7 +2066,7 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="search-wrap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input type="text" id="globalSearch" class="search-input" placeholder="חיפוש..." autocomplete="off" oninput="onSearchInput(this.value)" />
-        <button type="button" id="searchClearBtn" class="search-clear" aria-label="נקה חיפוש" onclick="clearSearch()">&times;</button>
+        <button type="button" id="searchClearBtn" class="search-clear" aria-label="נקה חיפוש">&times;</button>
       </div>
 
       <div class="topbar-right">
@@ -1726,14 +2076,14 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
         </span>
 
         <div class="notif-wrap">
-          <button type="button" class="icon-btn" id="notifBellBtn" aria-label="התראות" onclick="toggleNotifPopover(event)">
+          <button type="button" class="icon-btn" id="notifBellBtn" aria-label="התראות">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span class="notif-badge" id="notifBadge">0</span>
           </button>
-          <div class="notif-popover" id="notifPopover" onclick="event.stopPropagation()">
+          <div class="notif-popover" id="notifPopover">
             <div class="notif-pop-head">
               <h3>התראות שיבוץ</h3>
-              <button type="button" class="btn-ghost" onclick="markAlertsRead()">סמן כנקרא</button>
+              <button type="button" class="btn-ghost" id="markReadBtn">סמן כנקרא</button>
             </div>
             <div class="notif-pop-list" id="notifList"></div>
           </div>
@@ -1741,7 +2091,7 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         <span class="coord-avatar" title="רכזת שיבוץ">רז</span>
 
-        <button type="button" class="btn-report" onclick="openReportModal()">
+        <button type="button" class="btn-report" id="openReportBtn">
           <span>+</span>
           <span>דיווח היעדרות</span>
         </button>
@@ -1840,10 +2190,11 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="page-intro">
           <div>
             <h1>קריאות חיות</h1>
-            <p>קריאות היעדרות פתוחות ובטיפול פעיל בלבד</p>
+            <p>סינון ממוקד לפי סטטוס פניות, הכרעות רכזת וקריאות ששובצו</p>
           </div>
-          <button type="button" class="btn-ghost" onclick="refreshApp(true)">רענן נתונים</button>
+          <button type="button" class="btn-ghost" id="refreshLiveBtn">רענן נתונים</button>
         </div>
+        <div class="filter-bar" id="liveFilterBar" aria-label="סינון קריאות"></div>
         <div id="liveCallsContainer" class="calls-list"></div>
       </section>
 
@@ -1855,6 +2206,7 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
             <p>צפייה ועדכון ימי זמינות שבועיים לכל סייעת במאגר</p>
           </div>
         </div>
+        <div class="roster-filter-row" id="rosterFilterBar" aria-label="סינון מאגר סייעות"></div>
         <div class="roster-card">
           <table class="roster-table">
             <thead>
@@ -1885,6 +2237,12 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
             <h1>יומן שבועי</h1>
             <p>פריסת קריאות קיימות וזמינות סייעות בימי ראשון עד חמישי</p>
           </div>
+        </div>
+        <div class="cal-legend" aria-label="מקרא סטטוסים">
+          <span class="cal-legend-item"><span class="legend-dot today"></span>היום</span>
+          <span class="cal-legend-item"><span class="legend-dot prog"></span>בטיפול פעיל</span>
+          <span class="cal-legend-item"><span class="legend-dot decision"></span>דורש הכרעה</span>
+          <span class="cal-legend-item"><span class="legend-dot filled"></span>שובץ</span>
         </div>
         <div id="weeklyCalendarGrid" class="calendar-grid"></div>
       </section>
@@ -1934,11 +2292,11 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
 </div>
 
 <!-- Modal: דיווח היעדרות -->
-<div id="reportModal" class="modal-backdrop" onclick="if(event.target===this) closeReportModal()">
+<div id="reportModal" class="modal-backdrop">
   <div class="modal-card">
     <div class="modal-top">
       <h2>דיווח על היעדרות סייעת</h2>
-      <button type="button" class="close-x" onclick="closeReportModal()">&times;</button>
+      <button type="button" class="close-x" id="closeModalXBtn">&times;</button>
     </div>
 
     <div class="field">
@@ -1989,16 +2347,20 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
 
     <div class="modal-actions">
-      <button type="button" class="btn-ghost" onclick="closeReportModal()">ביטול</button>
-      <button type="button" class="btn-submit" id="submitReportBtn" onclick="submitReport()">פתח קריאה ושלח אוטומטית ל-3 מובילות</button>
+      <button type="button" class="btn-ghost" id="cancelReportBtn">ביטול</button>
+      <button type="button" class="btn-submit" id="submitReportBtn">פתח קריאה ושלח אוטומטית ל-3 מובילות</button>
     </div>
   </div>
 </div>
+
+<!-- Shared Score Explainability Popover -->
+<div id="scoreInfoPopover" class="score-info-popover" role="dialog" aria-label="הסבר חישוב ציון התאמה"></div>
 
 <div id="toast" class="toast"></div>
 
 <script>
 const SUBSTITUTE_PORTAL_URL = '__SUBSTITUTE_PORTAL_PATH__';
+const SCORING_WEIGHTS = __SCORING_WEIGHTS_JSON__;
 let GARDENS = __INITIAL_GARDENS_JSON__;
 let SUBSTITUTES = __INITIAL_SUBSTITUTES_JSON__;
 let CURRENT_STATE = { gardens: GARDENS, substitutes: SUBSTITUTES, absences: [], outreach_threads: [], notifications: [] };
@@ -2007,6 +2369,12 @@ let searchQuery = '';
 let lastStateSignature = '';
 let toastTimer = null;
 let liveUpdatesExpanded = false;
+let liveFilter = 'all';
+const expandedRankedCards = new Set();
+let highlightedCalendarSub = '';
+let rosterDayFilter = '';
+let rosterCertFilter = '';
+const dirtyRosterMap = new Map();
 const LIVE_UPDATES_LIMIT = 4;
 const AUTO_OPEN_MAX_SLOTS = 3;
 const AUTO_OPEN_PREF_KEY = 'shibutzit_auto_open_chat';
@@ -2072,6 +2440,100 @@ function formatSignedScore(val, isPenalty) {
 
 function formatHoursRangeLtr(hoursStr) {
   return '<span dir="ltr" class="ltr-hours">' + escapeHtml(String(hoursStr || '').replace(/\s*-\s*/g, '–')) + '</span>';
+}
+
+function formatLocalYmd(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + d;
+}
+
+function getScoreTierClass(score) {
+  const num = Number(score) || 0;
+  if (num >= 65) return 'high';
+  if (num >= 45) return 'mid';
+  return 'low';
+}
+
+function getCertPillClass(cert) {
+  const c = String(cert || '');
+  if (c.includes('עזרה ראשונה')) return 'cert-fa';
+  if (c.includes('חינוך מיוחד')) return 'cert-spec';
+  if (c.includes('גיל הרך')) return 'cert-early';
+  return 'cert-other';
+}
+
+function renderCertPillHtml(cert) {
+  return '<span class="cert-pill ' + getCertPillClass(cert) + '">' + escapeHtml(cert) + '</span>';
+}
+
+function buildScorePopoverHtml() {
+  const w = SCORING_WEIGHTS || {};
+  const wExp = w.experience_weight != null ? w.experience_weight : 10;
+  const wDist = w.distance_penalty_weight != null ? w.distance_penalty_weight : 2;
+  const wCert = w.certification_match_bonus != null ? w.certification_match_bonus : 15;
+  const wDelay = w.delay_penalty_per_minute != null ? w.delay_penalty_per_minute : 0.5;
+  return (
+    '<div class="score-pop-head">' +
+      '<strong>נוסחת ציון ההתאמה (AI)</strong>' +
+      '<button type="button" class="close-x" id="closeScorePopBtn" style="width:24px;height:24px;font-size:16px;" aria-label="סגור">&times;</button>' +
+    '</div>' +
+    '<ul class="score-pop-list">' +
+      '<li><span>לכל שנת ניסיון</span>' + formatSignedScore(wExp, false) + '</li>' +
+      '<li><span>לכל ק״מ מרחק מהגן</span>' + formatSignedScore(-wDist, true) + '</li>' +
+      '<li><span>לכל הכשרה נדרשת תואמת</span>' + formatSignedScore(wCert, false) + '</li>' +
+      '<li><span>לכל דקת איחור (דירוג מחדש)</span>' + formatSignedScore(-wDelay, true) + '</li>' +
+    '</ul>' +
+    '<div class="score-pop-note">נוסחה: <span dir="ltr" class="ltr-hours">(exp × ' + escapeHtml(wExp) + ') − (km × ' + escapeHtml(wDist) + ') + (certs × ' + escapeHtml(wCert) + ')</span><br/>שובר שוויון: מרחק קצר יותר ← יותר שנות ניסיון.</div>'
+  );
+}
+
+let activeScoreInfoTrigger = null;
+
+function closeScoreInfoPopover() {
+  const pop = document.getElementById('scoreInfoPopover');
+  if (pop) pop.classList.remove('open');
+  if (activeScoreInfoTrigger) {
+    activeScoreInfoTrigger.setAttribute('aria-expanded', 'false');
+    activeScoreInfoTrigger = null;
+  }
+}
+
+function toggleScoreInfoPopover(triggerBtn) {
+  const pop = document.getElementById('scoreInfoPopover');
+  if (!pop || !triggerBtn) return;
+  if (pop.classList.contains('open') && activeScoreInfoTrigger === triggerBtn) {
+    closeScoreInfoPopover();
+    return;
+  }
+  closeScoreInfoPopover();
+  pop.innerHTML = buildScorePopoverHtml();
+  const closeBtn = document.getElementById('closeScorePopBtn');
+  if (closeBtn) closeBtn.addEventListener('click', closeScoreInfoPopover);
+
+  pop.classList.add('open');
+  const rect = triggerBtn.getBoundingClientRect();
+  const popW = pop.offsetWidth || 295;
+  const popH = pop.offsetHeight || 190;
+  let left = rect.left;
+  if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
+  if (left < 12) left = 12;
+  let top = rect.bottom + 8;
+  if (top + popH > window.innerHeight - 12) top = Math.max(12, rect.top - popH - 8);
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+
+  triggerBtn.setAttribute('aria-expanded', 'true');
+  activeScoreInfoTrigger = triggerBtn;
+}
+
+function absenceNeedsDecision(absence, allThreads) {
+  if (!absence || absence.status === 'FILLED') return false;
+  return (allThreads || []).some(t =>
+    t.absence_code === absence.ticket_code &&
+    (t.status === 'PARTIAL_OFFER' || t.status === 'ESCALATED')
+  );
 }
 
 function showToast(msg) {
@@ -2407,8 +2869,12 @@ function updateDateAvailabilityPreview() {
   }
 }
 
-function openReportModal() {
+function openReportModal(prefillDate) {
   onGardenSelect();
+  if (prefillDate) {
+    const dateInput = document.getElementById('mDate');
+    if (dateInput) dateInput.value = prefillDate;
+  }
   updateDateAvailabilityPreview();
   document.getElementById('reportModal').classList.add('open');
 }
@@ -2579,6 +3045,7 @@ async function saveSubDays(subId) {
     alert(data.error);
     return;
   }
+  dirtyRosterMap.delete(String(subId));
   showToast('ימי הזמינות של ' + data.substitute.full_name + ' עודכנו');
   await refreshApp(true);
 }
@@ -2644,7 +3111,7 @@ function renderKpis(data) {
   if (rosterNavBadge) rosterNavBadge.textContent = subs.length;
 }
 
-function renderAbsenceCardHtml(a, allThreads) {
+function renderAbsenceCardHtml(a, allThreads, containerId) {
   const threads = allThreads.filter(t => t.absence_code === a.ticket_code);
   const threadByName = {};
   threads.forEach(t => { threadByName[t.candidate_name] = t; });
@@ -2696,25 +3163,40 @@ function renderAbsenceCardHtml(a, allThreads) {
 
   let rankedHtml = '';
   if (candidates.length > 0) {
-    rankedHtml = '<div class="rank-list">' + candidates.map((c, idx) => {
+    const expandKey = (containerId || 'calls') + '::' + (a.ticket_code || '');
+    const isExpanded = expandedRankedCards.has(expandKey);
+    const hasAnyContacted = candidates.some(c => Boolean(threadByName[c.full_name] || contactedSet.has(c.full_name)));
+    const primaryCandidates = hasAnyContacted
+      ? candidates.filter(c => Boolean(threadByName[c.full_name] || contactedSet.has(c.full_name)))
+      : candidates.slice(0, 3);
+    const hiddenCount = Math.max(0, candidates.length - primaryCandidates.length);
+    const visibleCandidates = (isExpanded || hiddenCount === 0) ? candidates : primaryCandidates;
+
+    rankedHtml = '<div class="rank-list">' + visibleCandidates.map((c, idx) => {
       const pal = getAvatarPalette(c.full_name);
       const bd = c.breakdown || {};
       const expScore = bd.experience_score != null ? bd.experience_score : 0;
       const distPenalty = bd.distance_penalty != null ? bd.distance_penalty : 0;
       const certBonus = bd.certification_bonus != null ? bd.certification_bonus : 0;
       const barWidth = Math.max(4, Math.min(100, Number(c.score) || 0));
+      const tierCls = getScoreTierClass(c.score);
 
       const t = threadByName[c.full_name];
+      const isContacted = Boolean(t || contactedSet.has(c.full_name));
       const stCode = t ? t.status : (contactedSet.has(c.full_name) ? 'SENT' : 'NONE');
       const stLabel = t
         ? (waStatusLabels[t.status] || t.status) + (t.arrival_time ? ' (' + t.arrival_time + ')' : '')
         : (contactedSet.has(c.full_name) ? 'נשלחה הודעה' : 'דורגה');
 
-      const certsHtml = (c.certifications || []).map(cert => '<span class="mini-pill cert">' + escapeHtml(cert) + '</span>').join('');
+      const certsHtml = (c.certifications || []).map(cert => renderCertPillHtml(cert)).join('');
       const expHtml = c.experience_years != null ? '<span class="mini-pill exp">' + escapeHtml(c.experience_years) + ' שנות ניסיון</span>' : '';
       const distHtml = c.distance_km != null ? '<span class="mini-pill">' + escapeHtml(c.distance_km) + ' ק״מ</span>' : '';
       const tidAttr = t ? escapeHtml(t.thread_id || '') : '';
       const aidAttr = escapeHtml((t && t.absence_code) || a.ticket_code || '');
+      const chatBtnCls = isContacted ? 'chat-launch-btn contacted' : 'chat-launch-btn ranked-only';
+      const chatTitle = isContacted
+        ? 'פתיחת שיחה פעילה עם ' + c.full_name
+        : 'פתיחת שיחה חדשה עם ' + c.full_name + ' (דורגה, טרם נשלחה פנייה)';
 
       return (
         '<div class="rank-row">' +
@@ -2731,10 +3213,13 @@ function renderAbsenceCardHtml(a, allThreads) {
           '</div>' +
           '<div class="score-box">' +
             '<div class="score-top">' +
-              '<span>ציון התאמה</span>' +
-              '<span>' + escapeHtml(c.score) + '</span>' +
+              '<span class="score-top-label">' +
+                '<span>ציון התאמה</span>' +
+                '<button type="button" class="score-info-btn" aria-label="הסבר נוסחת דירוג" aria-expanded="false" data-info-trigger="score">ⓘ</button>' +
+              '</span>' +
+              '<span class="score-value tier-' + tierCls + '">' + escapeHtml(c.score) + '</span>' +
             '</div>' +
-            '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + barWidth + '%;"></div></div>' +
+            '<div class="score-bar-track"><div class="score-bar-fill score-' + tierCls + '" style="width:' + barWidth + '%;"></div></div>' +
             '<div class="score-breakdown">' +
               '<span>ניסיון ' + formatSignedScore(expScore, false) + '</span>' +
               '<span>מרחק ' + formatSignedScore(distPenalty, true) + '</span>' +
@@ -2742,12 +3227,18 @@ function renderAbsenceCardHtml(a, allThreads) {
             '</div>' +
           '</div>' +
           '<span class="row-status-pill rs-' + escapeHtml(stCode) + '">' + escapeHtml(stLabel) + '</span>' +
-          '<button type="button" class="chat-launch-btn" title="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" aria-label="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" data-name="' + escapeHtml(c.full_name) + '" data-tid="' + tidAttr + '" data-aid="' + aidAttr + '" data-slot="' + idx + '">' +
+          '<button type="button" class="' + chatBtnCls + '" title="' + escapeHtml(chatTitle) + '" aria-label="' + escapeHtml(chatTitle) + '" data-name="' + escapeHtml(c.full_name) + '" data-tid="' + tidAttr + '" data-aid="' + aidAttr + '" data-slot="' + idx + '">' +
             CHAT_ICON_SVG +
           '</button>' +
         '</div>'
       );
     }).join('') + '</div>';
+
+    if (hiddenCount > 0) {
+      rankedHtml += '<button type="button" class="rank-expand-btn" data-expand-card="' + escapeHtml(expandKey) + '">' +
+        (isExpanded ? 'הסתר מדורגות' : 'הצג עוד ' + hiddenCount + ' מדורגות') +
+        '</button>';
+    }
   }
 
   let decisionsHtml = '';
@@ -2779,7 +3270,7 @@ function renderAbsenceCardHtml(a, allThreads) {
     : '';
 
   return (
-    '<article class="call-card">' +
+    '<article class="call-card" data-ticket-code="' + escapeHtml(a.ticket_code || '') + '">' +
       '<div class="call-top">' +
         '<div>' +
           '<div class="call-title-row">' +
@@ -2818,7 +3309,7 @@ function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptyS
       '</div>';
     return;
   }
-  container.innerHTML = absences.map(a => renderAbsenceCardHtml(a, allThreads)).join('');
+  container.innerHTML = absences.map(a => renderAbsenceCardHtml(a, allThreads, containerId)).join('');
   container.querySelectorAll('.chat-launch-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       openSubstituteChat(
@@ -2834,6 +3325,55 @@ function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptyS
   });
   container.querySelectorAll('.btn-reject-partial').forEach(btn => {
     btn.addEventListener('click', () => rejectPartialOffer(btn.getAttribute('data-tid') || ''));
+  });
+  container.querySelectorAll('.score-info-btn').forEach(btn => {
+    btn.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+      toggleScoreInfoPopover(btn);
+    });
+  });
+  container.querySelectorAll('.rank-expand-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-expand-card') || '';
+      if (!key) return;
+      if (expandedRankedCards.has(key)) {
+        expandedRankedCards.delete(key);
+      } else {
+        expandedRankedCards.add(key);
+      }
+      renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
+    });
+  });
+}
+
+function renderLiveFilterBar(absences, allThreads) {
+  const bar = document.getElementById('liveFilterBar');
+  if (!bar) return;
+  const searched = absences.filter(a => matchesAbsenceSearch(a, searchQuery));
+  const activeAll = searched.filter(a => a.status === 'OPEN' || a.status === 'IN_PROGRESS');
+  const decisionList = activeAll.filter(a => absenceNeedsDecision(a, allThreads));
+  const awaitingList = activeAll.filter(a => !absenceNeedsDecision(a, allThreads));
+  const filledList = searched.filter(a => a.status === 'FILLED');
+
+  const chips = [
+    { id: 'all', label: 'הכל', count: activeAll.length },
+    { id: 'awaiting', label: 'ממתין לתשובה', count: awaitingList.length },
+    { id: 'decision', label: 'דורש הכרעה', count: decisionList.length },
+    { id: 'filled', label: 'שובץ', count: filledList.length }
+  ];
+
+  bar.innerHTML = chips.map(ch =>
+    '<button type="button" class="filter-chip' + (liveFilter === ch.id ? ' active' : '') + '" data-live-filter="' + ch.id + '">' +
+      '<span>' + escapeHtml(ch.label) + '</span>' +
+      '<span class="filter-count">' + ch.count + '</span>' +
+    '</button>'
+  ).join('');
+
+  bar.querySelectorAll('[data-live-filter]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      liveFilter = btn.getAttribute('data-live-filter') || 'all';
+      renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
+    });
   });
 }
 
@@ -2936,7 +3476,7 @@ function renderWeeklyCoverageChart(subs) {
     const heightPct = total > 0 ? Math.max(6, Math.round((count / maxForScale) * 100)) : 4;
     const colorCls = pct >= 80 ? '' : (pct >= 60 ? ' mid' : ' low');
     return (
-      '<div class="cov-col" title="יום ' + escapeHtml(day.full) + ': ' + count + ' מתוך ' + total + ' סייעות זמינות (' + pct + '%)">' +
+      '<div class="cov-col" role="button" tabindex="0" data-cov-day="' + escapeHtml(day.full) + '" title="סינון מאגר ליום ' + escapeHtml(day.full) + ' (' + count + ' מתוך ' + total + ' סייעות, ' + pct + '%)">' +
         '<div class="cov-val">' + count + '</div>' +
         '<div class="cov-track">' +
           '<div class="cov-bar' + colorCls + '" style="height:' + heightPct + '%;"></div>' +
@@ -2947,39 +3487,185 @@ function renderWeeklyCoverageChart(subs) {
     );
   }).join('');
 
+  chartEl.querySelectorAll('[data-cov-day]').forEach(col => {
+    const goFilter = () => {
+      const dayName = col.getAttribute('data-cov-day') || '';
+      rosterDayFilter = dayName;
+      switchView('roster');
+      renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
+    };
+    col.addEventListener('click', goFilter);
+    col.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        goFilter();
+      }
+    });
+  });
+
   if (capEl) {
-    capEl.textContent = "סייעות זמינות בכל יום א'–ה' (מתוך " + total + ' במאגר)';
+    capEl.textContent = "לחצי על יום לסינון מאגר הסייעות (מתוך " + total + ' במאגר)';
   }
+}
+
+function renderRosterFilterBar(subs) {
+  const bar = document.getElementById('rosterFilterBar');
+  if (!bar) return;
+
+  const certSet = new Set();
+  subs.forEach(s => (s.certifications || []).forEach(c => {
+    if (c && String(c).trim()) certSet.add(String(c).trim());
+  }));
+  const certs = Array.from(certSet);
+
+  const dayChipsHtml = '<button type="button" class="filter-chip compact' + (!rosterDayFilter ? ' active' : '') + '" data-rday="">כל הימים</button>' +
+    WEEKDAYS_SUN_THU.map(d =>
+      '<button type="button" class="filter-chip compact' + (rosterDayFilter === d.full ? ' active' : '') + '" data-rday="' + escapeHtml(d.full) + '">' + escapeHtml(d.short) + '</button>'
+    ).join('');
+
+  const certChipsHtml = '<button type="button" class="filter-chip compact' + (!rosterCertFilter ? ' active' : '') + '" data-rcert="">כל ההכשרות</button>' +
+    certs.map(c =>
+      '<button type="button" class="filter-chip compact' + (rosterCertFilter === c ? ' active' : '') + '" data-rcert="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>'
+    ).join('');
+
+  const clearHtml = (rosterDayFilter || rosterCertFilter)
+    ? '<button type="button" class="btn-ghost" id="clearRosterFiltersBtn">נקה סינונים</button>'
+    : '';
+
+  bar.innerHTML =
+    '<div class="roster-filter-group"><span class="roster-filter-label">יום זמינות:</span>' + dayChipsHtml + '</div>' +
+    (certs.length > 0 ? '<div class="roster-filter-group"><span class="roster-filter-label">הכשרה:</span>' + certChipsHtml + '</div>' : '') +
+    clearHtml;
+
+  bar.querySelectorAll('[data-rday]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      rosterDayFilter = btn.getAttribute('data-rday') || '';
+      renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
+    });
+  });
+  bar.querySelectorAll('[data-rcert]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      rosterCertFilter = btn.getAttribute('data-rcert') || '';
+      renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
+    });
+  });
+  const clrBtn = document.getElementById('clearRosterFiltersBtn');
+  if (clrBtn) {
+    clrBtn.addEventListener('click', () => {
+      rosterDayFilter = '';
+      rosterCertFilter = '';
+      renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
+    });
+  }
+}
+
+function isRosterRowDirty(subObj, selectedDaysSet) {
+  const savedSet = new Set((subObj && subObj.available_days) || []);
+  if (savedSet.size !== selectedDaysSet.size) return true;
+  for (const d of selectedDaysSet) {
+    if (!savedSet.has(d)) return true;
+  }
+  return false;
 }
 
 function renderRosterTable(subs) {
   const tbody = document.getElementById('rosterBody');
   if (!tbody) return;
-  const filtered = subs.filter(s => matchesSubstituteSearch(s, searchQuery));
+  renderRosterFilterBar(subs);
+
+  const filtered = subs.filter(s => {
+    if (!matchesSubstituteSearch(s, searchQuery)) return false;
+    if (rosterDayFilter && !(s.available_days || []).includes(rosterDayFilter)) return false;
+    if (rosterCertFilter && !(s.certifications || []).includes(rosterCertFilter)) return false;
+    return true;
+  });
+
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:var(--muted); padding:24px;">לא נמצאו סייעות התואמות לחיפוש</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:var(--muted); padding:24px;">לא נמצאו סייעות התואמות לסינון או לחיפוש</td></tr>';
     return;
   }
+
   tbody.innerHTML = filtered.map(s => {
-    const certs = (s.certifications || []).join(', ') || 'ללא';
-    const days = s.available_days || [];
+    const subKey = String(s.substitute_id);
+    const savedDays = s.available_days || [];
+    const activeDaysSet = dirtyRosterMap.has(subKey) ? dirtyRosterMap.get(subKey) : new Set(savedDays);
+    const isDirty = isRosterRowDirty(s, activeDaysSet);
+
+    const certsHtml = (s.certifications || []).length > 0
+      ? (s.certifications || []).map(cert => renderCertPillHtml(cert)).join('')
+      : '<span style="color:var(--muted); font-size:12px;">ללא</span>';
+
     const dayChecks = DAYS_ORDER.map(dayName => {
-      const checked = days.includes(dayName) ? ' checked' : '';
-      return '<td class="day-cell"><input type="checkbox" name="subDay-' + s.substitute_id +
+      const checked = activeDaysSet.has(dayName) ? ' checked' : '';
+      return '<td class="day-cell"><input type="checkbox" class="roster-day-cb" data-sub-id="' + escapeHtml(subKey) + '" name="subDay-' + escapeHtml(subKey) +
         '" value="' + escapeHtml(dayName) + '"' + checked + ' /></td>';
     }).join('');
     return (
-      '<tr>' +
+      '<tr data-roster-row="' + escapeHtml(subKey) + '">' +
         '<td><b>' + escapeHtml(s.full_name) + '</b><br/><small style="color:var(--muted);">' + escapeHtml(s.phone_number) + '</small></td>' +
         '<td>' + escapeHtml(s.neighborhood) + '</td>' +
         '<td>' + escapeHtml(s.experience_years) + ' שנים</td>' +
-        '<td>' + escapeHtml(certs) + '</td>' +
+        '<td>' + certsHtml + '</td>' +
         '<td>' + formatHoursRangeLtr((s.available_start || '07:30') + '-' + (s.available_end || '15:00')) + '</td>' +
         dayChecks +
-        '<td><button type="button" class="btn-save-row" onclick="saveSubDays(' + s.substitute_id + ')">שמור</button></td>' +
+        '<td><button type="button" class="btn-save-row' + (isDirty ? ' is-dirty' : '') + '" data-save-sub="' + escapeHtml(subKey) + '"' + (isDirty ? '' : ' disabled') + '>שמור</button></td>' +
       '</tr>'
     );
   }).join('');
+
+  tbody.querySelectorAll('.roster-day-cb').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const subKey = cb.getAttribute('data-sub-id') || '';
+      const subObj = subs.find(x => String(x.substitute_id) === subKey);
+      const checkedNow = new Set(
+        Array.from(tbody.querySelectorAll('input[name="subDay-' + subKey + '"]:checked')).map(el => el.value)
+      );
+      const dirty = isRosterRowDirty(subObj, checkedNow);
+      if (dirty) {
+        dirtyRosterMap.set(subKey, checkedNow);
+      } else {
+        dirtyRosterMap.delete(subKey);
+      }
+      const saveBtn = tbody.querySelector('[data-save-sub="' + subKey + '"]');
+      if (saveBtn) {
+        saveBtn.classList.toggle('is-dirty', dirty);
+        saveBtn.disabled = !dirty;
+      }
+    });
+  });
+
+  tbody.querySelectorAll('[data-save-sub]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      saveSubDays(Number(btn.getAttribute('data-save-sub')));
+    });
+  });
+}
+
+function jumpToAbsenceRequest(ticketCode, status, needsDecision) {
+  if (status === 'FILLED') {
+    liveFilter = 'filled';
+  } else if (liveFilter === 'filled') {
+    liveFilter = 'all';
+  } else if (liveFilter === 'decision' && !needsDecision) {
+    liveFilter = 'all';
+  } else if (liveFilter === 'awaiting' && needsDecision) {
+    liveFilter = 'all';
+  }
+  switchView('live');
+  renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
+
+  requestAnimationFrame(() => {
+    const liveContainer = document.getElementById('liveCallsContainer');
+    if (!liveContainer) return;
+    const card = liveContainer.querySelector('[data-ticket-code="' + ticketCode + '"]');
+    if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.remove('card-pulse');
+    void card.offsetWidth;
+    card.classList.add('card-pulse');
+    setTimeout(() => card.classList.remove('card-pulse'), 2200);
+  });
 }
 
 function renderWeeklyCalendar(data) {
@@ -2987,46 +3673,103 @@ function renderWeeklyCalendar(data) {
   if (!grid) return;
   const subs = data.substitutes || [];
   const absences = data.absences || [];
+  const allThreads = data.outreach_threads || [];
 
-  grid.innerHTML = WEEKDAYS_SUN_THU.map(day => {
+  // Browser local date (avoid UTC date shift)
+  const now = new Date();
+  const todayDow = now.getDay(); // 0 = Sun .. 6 = Sat
+  const todayYmd = formatLocalYmd(now);
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayDow);
+
+  grid.innerHTML = WEEKDAYS_SUN_THU.map((day, idx) => {
+    const colDate = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + idx);
+    const colYmd = formatLocalYmd(colDate);
+    const isToday = (idx === todayDow);
+
     const availSubs = subs.filter(s => (s.available_days || []).includes(day.full));
     const dayAbsences = absences.filter(a => getAbsenceWeekday(a) === day.full);
 
+    let colCls = 'cal-col';
+    if (isToday) colCls += ' is-today';
+    if (highlightedCalendarSub) {
+      const hasSub = availSubs.some(s => s.full_name === highlightedCalendarSub);
+      colCls += hasSub ? ' is-sub-match' : ' is-sub-dim';
+    }
+
     const shiftsHtml = dayAbsences.length > 0
       ? dayAbsences.map(a => {
-          const cls = a.status === 'FILLED' ? ' filled' : (a.status === 'IN_PROGRESS' ? ' prog' : '');
+          const needsDec = absenceNeedsDecision(a, allThreads);
+          let cls = 'cal-shift-card';
+          if (a.status === 'FILLED') cls += ' filled';
+          else if (needsDec) cls += ' decision';
+          else if (a.status === 'IN_PROGRESS') cls += ' prog';
+          if (a.date === todayYmd) cls += ' is-today-shift';
+
           const statusLbl = a.status === 'FILLED'
             ? ('שובצה: ' + (a.assigned_candidate_name || ''))
-            : (a.status === 'IN_PROGRESS' ? 'בטיפול פעיל' : 'פתוחה');
+            : (needsDec ? 'דורש הכרעה' : (a.status === 'IN_PROGRESS' ? 'בטיפול פעיל' : 'פתוחה'));
           return (
-            '<div class="cal-shift-card' + cls + '">' +
+            '<button type="button" class="' + cls + '" data-jump-ticket="' + escapeHtml(a.ticket_code || '') + '" data-jump-status="' + escapeHtml(a.status || '') + '" data-jump-decision="' + (needsDec ? '1' : '0') + '">' +
               '<b>' + escapeHtml(a.garden_name) + '</b> (' + escapeHtml(a.ticket_code) + ')<br/>' +
               '<span>' + escapeHtml(a.date || '') + (a.shift_hours ? ' · ' + formatHoursRangeLtr(a.shift_hours) : '') + '</span><br/>' +
               '<small>' + escapeHtml(statusLbl) + '</small>' +
-            '</div>'
+            '</button>'
           );
         }).join('')
       : '<div style="font-size:12px; color:var(--muted);">אין קריאות משויכות ליום זה</div>';
 
-    const subsHtml = availSubs.map(s => '<span class="cal-sub-chip">' + escapeHtml(s.full_name) + '</span>').join('');
+    const subsHtml = availSubs.map(s => {
+      const selCls = highlightedCalendarSub === s.full_name ? ' is-selected' : '';
+      return '<button type="button" class="cal-sub-chip' + selCls + '" data-cal-sub="' + escapeHtml(s.full_name) + '">' + escapeHtml(s.full_name) + '</button>';
+    }).join('');
 
     return (
-      '<div class="cal-col">' +
+      '<div class="' + colCls + '">' +
         '<div class="cal-head">' +
-          '<h3>יום ' + escapeHtml(day.full) + '</h3>' +
-          '<span class="cal-avail-pill">' + availSubs.length + ' זמינות</span>' +
+          '<div class="cal-head-title">' +
+            '<h3>יום ' + escapeHtml(day.full) + '</h3>' +
+            (isToday ? '<span class="today-pill">היום</span>' : '') +
+          '</div>' +
+          '<div class="cal-head-actions">' +
+            '<span class="cal-avail-pill">' + availSubs.length + ' זמינות</span>' +
+            '<button type="button" class="cal-add-btn" data-cal-date="' + escapeHtml(colYmd) + '" title="דיווח היעדרות ליום ' + escapeHtml(day.full) + ' (' + escapeHtml(colYmd) + ')" aria-label="דיווח היעדרות ליום ' + escapeHtml(day.full) + '">+</button>' +
+          '</div>' +
         '</div>' +
         '<div>' +
           '<div class="cal-section-lbl">קריאות ומשמרות</div>' +
           '<div style="display:flex; flex-direction:column; gap:7px;">' + shiftsHtml + '</div>' +
         '</div>' +
         '<div style="margin-top:auto; padding-top:8px; border-top:1px solid var(--hairline);">' +
-          '<div class="cal-section-lbl">זמינות במאגר</div>' +
+          '<div class="cal-section-lbl">זמינות במאגר (לחצי להדגשה)</div>' +
           '<div class="cal-sub-chips">' + (subsHtml || '<span style="font-size:11.5px; color:var(--muted);">אין</span>') + '</div>' +
         '</div>' +
       '</div>'
     );
   }).join('');
+
+  grid.querySelectorAll('[data-cal-date]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      openReportModal(btn.getAttribute('data-cal-date') || '');
+    });
+  });
+
+  grid.querySelectorAll('[data-jump-ticket]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      jumpToAbsenceRequest(
+        btn.getAttribute('data-jump-ticket') || '',
+        btn.getAttribute('data-jump-status') || '',
+        btn.getAttribute('data-jump-decision') === '1'
+      );
+    });
+  });
+
+  grid.querySelectorAll('[data-cal-sub]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const subName = btn.getAttribute('data-cal-sub') || '';
+      highlightedCalendarSub = (highlightedCalendarSub === subName) ? '' : subName;
+      renderWeeklyCalendar(CURRENT_STATE);
+    });
+  });
 }
 
 function renderAllViews(data, opts) {
@@ -3041,6 +3784,7 @@ function renderAllViews(data, opts) {
   renderLiveUpdates(data);
   renderWeeklyCoverageChart(subs);
   renderWeeklyCalendar(data);
+  renderLiveFilterBar(absences, allThreads);
 
   const filteredDashboard = absences.filter(a => matchesAbsenceSearch(a, searchQuery));
   renderAbsenceList(
@@ -3051,13 +3795,26 @@ function renderAllViews(data, opts) {
     searchQuery ? 'נסי לנקות את החיפוש או להקליד שם גן, סייעת או קוד קריאה אחר' : 'לחצי על "+ דיווח היעדרות" למעלה — המערכת תדרג אוטומטית ותפנה ל-3 המובילות'
   );
 
-  const liveOnly = absences.filter(a => (a.status === 'OPEN' || a.status === 'IN_PROGRESS') && matchesAbsenceSearch(a, searchQuery));
+  const searchedAbsences = absences.filter(a => matchesAbsenceSearch(a, searchQuery));
+  let liveFiltered = [];
+  if (liveFilter === 'filled') {
+    liveFiltered = searchedAbsences.filter(a => a.status === 'FILLED');
+  } else {
+    const activeOnes = searchedAbsences.filter(a => a.status === 'OPEN' || a.status === 'IN_PROGRESS');
+    if (liveFilter === 'decision') {
+      liveFiltered = activeOnes.filter(a => absenceNeedsDecision(a, allThreads));
+    } else if (liveFilter === 'awaiting') {
+      liveFiltered = activeOnes.filter(a => !absenceNeedsDecision(a, allThreads));
+    } else {
+      liveFiltered = activeOnes;
+    }
+  }
   renderAbsenceList(
     'liveCallsContainer',
-    liveOnly,
+    liveFiltered,
     allThreads,
-    searchQuery ? 'אין קריאות חיות התואמות לחיפוש' : 'אין קריאות חיות כרגע',
-    'כל הקריאות סגורות או שעדיין לא נפתחו קריאות חדשות'
+    searchQuery ? 'אין קריאות התואמות לחיפוש' : 'אין קריאות בקטגוריה זו כרגע',
+    'ניתן לעבור לסינון אחר או לפתוח קריאה חדשה'
   );
 
   const rosterSection = document.getElementById('viewRoster');
@@ -3105,6 +3862,50 @@ setInterval(() => {
   refreshApp(false);
 }, 2500);
 
+document.addEventListener('click', (evt) => {
+  const scorePop = document.getElementById('scoreInfoPopover');
+  if (scorePop && scorePop.classList.contains('open')) {
+    if (!scorePop.contains(evt.target) && (!activeScoreInfoTrigger || !activeScoreInfoTrigger.contains(evt.target))) {
+      closeScoreInfoPopover();
+    }
+  }
+});
+
+document.addEventListener('keydown', (evt) => {
+  if (evt.key === 'Escape') {
+    closeScoreInfoPopover();
+    const pop = document.getElementById('notifPopover');
+    if (pop) pop.classList.remove('open');
+    const modal = document.getElementById('reportModal');
+    if (modal && modal.classList.contains('open')) closeReportModal();
+  }
+});
+
+// Wire static UI controls cleanly without inline onclick handlers
+document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
+  btn.addEventListener('click', () => switchView(btn.getAttribute('data-view') || 'dashboard'));
+});
+const searchClearBtnEl = document.getElementById('searchClearBtn');
+if (searchClearBtnEl) searchClearBtnEl.addEventListener('click', clearSearch);
+const notifBellBtnEl = document.getElementById('notifBellBtn');
+if (notifBellBtnEl) notifBellBtnEl.addEventListener('click', toggleNotifPopover);
+const notifPopoverEl = document.getElementById('notifPopover');
+if (notifPopoverEl) notifPopoverEl.addEventListener('click', (e) => e.stopPropagation());
+const markReadBtnEl = document.getElementById('markReadBtn');
+if (markReadBtnEl) markReadBtnEl.addEventListener('click', markAlertsRead);
+const openReportBtnEl = document.getElementById('openReportBtn');
+if (openReportBtnEl) openReportBtnEl.addEventListener('click', () => openReportModal());
+const refreshLiveBtnEl = document.getElementById('refreshLiveBtn');
+if (refreshLiveBtnEl) refreshLiveBtnEl.addEventListener('click', () => refreshApp(true));
+const reportModalEl = document.getElementById('reportModal');
+if (reportModalEl) reportModalEl.addEventListener('click', (e) => { if (e.target === reportModalEl) closeReportModal(); });
+const closeModalXBtnEl = document.getElementById('closeModalXBtn');
+if (closeModalXBtnEl) closeModalXBtnEl.addEventListener('click', closeReportModal);
+const cancelReportBtnEl = document.getElementById('cancelReportBtn');
+if (cancelReportBtnEl) cancelReportBtnEl.addEventListener('click', closeReportModal);
+const submitReportBtnEl = document.getElementById('submitReportBtn');
+if (submitReportBtnEl) submitReportBtnEl.addEventListener('click', submitReport);
+
 const testPopupsBtn = document.getElementById('testPopupsBtn');
 if (testPopupsBtn) {
   testPopupsBtn.addEventListener('click', testPopupPermission);
@@ -3120,12 +3921,22 @@ refreshApp(true);
 
 def _build_app_html() -> str:
     store = get_default_store()
+    weights = ScoringWeights()
+    weights_payload = {
+        "experience_weight": weights.experience_weight,
+        "distance_penalty_weight": weights.distance_penalty_weight,
+        "delay_penalty_per_minute": weights.delay_penalty_per_minute,
+        "certification_match_bonus": weights.certification_match_bonus,
+        "base_score": weights.base_score,
+    }
     gardens_json = json.dumps(_get_gardens_catalog(), ensure_ascii=False).replace("</", "<\\/")
     subs_json = json.dumps(store.list_substitutes(), ensure_ascii=False).replace("</", "<\\/")
+    weights_json = json.dumps(weights_payload, ensure_ascii=False).replace("</", "<\\/")
     return (
         APP_HTML_TEMPLATE
         .replace("__GARDEN_OPTIONS__", _render_garden_options_html())
         .replace("__SUBSTITUTE_PORTAL_PATH__", SUBSTITUTE_PORTAL_PATH)
+        .replace("__SCORING_WEIGHTS_JSON__", weights_json)
         .replace("__INITIAL_GARDENS_JSON__", gardens_json)
         .replace("__INITIAL_SUBSTITUTES_JSON__", subs_json)
     )

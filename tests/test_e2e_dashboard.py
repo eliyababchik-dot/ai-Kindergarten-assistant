@@ -393,6 +393,72 @@ class TestCoordinatorAppPhase1(unittest.TestCase):
         self.assertIn("toggleLiveUpdatesBtn", html)
         self.assertEqual(re.findall(r"__[A-Z_]+__", html), [])
 
+    def test_phase4_explainability_filters_calendar_and_roster(self):
+        status, html = self._get_text("/")
+        self.assertEqual(status, 200)
+
+        # 1. AI ranking explainability with real ScoringWeights & tiered bar classes
+        weights = coord_app.ScoringWeights()
+        self.assertIn(f'"experience_weight": {weights.experience_weight}', html)
+        self.assertIn(f'"distance_penalty_weight": {weights.distance_penalty_weight}', html)
+        self.assertIn(f'"certification_match_bonus": {weights.certification_match_bonus}', html)
+        self.assertIn(f'"delay_penalty_per_minute": {weights.delay_penalty_per_minute}', html)
+        for marker in (
+            'id="scoreInfoPopover"',
+            'data-info-trigger="score"',
+            "toggleScoreInfoPopover",
+            "score-high",
+            "score-mid",
+            "score-low",
+        ):
+            self.assertIn(marker, html)
+
+        # 2. Smart filters, collapsing & contacted vs ranked-only chat button classes
+        for marker in (
+            'id="liveFilterBar"',
+            "ממתין לתשובה",
+            "דורש הכרעה",
+            "שובץ",
+            "expandedRankedCards",
+            "rank-expand-btn",
+            "chat-launch-btn contacted",
+            "chat-launch-btn ranked-only",
+        ):
+            self.assertIn(marker, html)
+
+        # 3. Connected Weekly Coverage <-> Weekly Calendar (local date, legend, +, jump, highlight)
+        for marker in (
+            "cal-legend",
+            "formatLocalYmd",
+            "today-pill",
+            "data-cal-date=",
+            "data-jump-ticket=",
+            "jumpToAbsenceRequest",
+            "highlightedCalendarSub",
+            "is-sub-match",
+            "is-sub-dim",
+            "data-cov-day=",
+        ):
+            self.assertIn(marker, html)
+        self.assertNotIn("toISOString", html)
+
+        # 4. Smart roster: dirty-aware save button, pastel skill pills, weekday & skill filters
+        for marker in (
+            "dirtyRosterMap",
+            "isRosterRowDirty",
+            "is-dirty",
+            "cert-pill",
+            'id="rosterFilterBar"',
+            "rosterDayFilter",
+            "rosterCertFilter",
+            "נקה סינונים",
+        ):
+            self.assertIn(marker, html)
+
+        # 5. Zero inline onclick handlers & zero unreplaced placeholders
+        self.assertNotIn("onclick=", html)
+        self.assertEqual(re.findall(r"__[A-Z_]+__", html), [])
+
     def test_api_state_and_substitute_route_work(self):
         status, raw_state = self._get_text("/api/state")
         self.assertEqual(status, 200)
