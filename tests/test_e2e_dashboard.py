@@ -1,8 +1,16 @@
 # -*- coding: utf-8 -*-
 """Comprehensive End-to-End & Policy Regression Suite for the Kindergarten Substitute Agent."""
 
+import json
+import os
+import re
+import tempfile
+import threading
 import unittest
+from http.server import HTTPServer
+from urllib.request import Request, urlopen
 
+import source.app as coord_app
 import source.dashboard as db
 import source.data_store as ds
 from source.dialogue_agent import DialogueContext
@@ -258,6 +266,127 @@ class TestKindergartenDashboardE2E(unittest.TestCase):
                 self.assertEqual(ext.willingness, "PENDING")
                 self.assertTrue(len(reply) > 0)
                 self.assertNotIn("שיבצתי", reply)
+
+
+class TestCoordinatorAppPhase1(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._prev_store = ds.get_default_store()
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cls.store = ds.LiveDataStore(
+            json_path=os.path.join(cls._tmpdir.name, "test_state.json"),
+            auto_load=False,
+        )
+        ds.set_default_store(cls.store)
+        cls.server = HTTPServer(("127.0.0.1", 0), coord_app.CoordinatorAppHandler)
+        cls.port = cls.server.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        ds.set_default_store(cls._prev_store)
+        cls._tmpdir.cleanup()
+
+    def _get_text(self, path):
+        with urlopen(f"{self.base_url}{path}", timeout=5) as resp:
+            return resp.status, resp.read().decode("utf-8")
+
+    def _post_json(self, path, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = Request(
+            f"{self.base_url}{path}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+
+    def test_coordinator_root_removes_old_launch_button(self):
+        status, html = self._get_text("/")
+        self.assertEqual(status, 200)
+        self.assertIn('dir="rtl"', html)
+        self.assertIn("Gveret Levin", html)
+        self.assertIn("Assistant", html)
+        self.assertIn("שיבוצית", html)
+        self.assertNotIn("פתח מסך וואטסאפ סייעות", html)
+        self.assertNotIn('id="alertsBanner"', html)
+
+    def test_phase1_ui_shell_elements_present(self):
+        status, html = self._get_text("/")
+        self.assertEqual(status, 200)
+
+        # Sidebar views & bottom AI status pill
+        for label in ("לוח בקרה", "קריאות חיות", "מאגר סייעות", "יומן שבועי", "הגדרות", "AI פעיל — מסונכרן"):
+            self.assertIn(label, html)
+
+        # Header controls: search, live sync, bell popover, CTA
+        for marker in (
+            'id="globalSearch"',
+            "מסונכרן חי",
+            'id="notifBellBtn"',
+            'id="notifPopover"',
+            "סמן כנקרא",
+            "דיווח היעדרות",
+            'id="llmModeSelect"',
+            'id="autoOpenChatToggle"',
+        ):
+            self.assertIn(marker, html)
+
+        # 4 KPI cards with real labels
+        kpi_cards = re.findall(r'class="kpi-card\s+kpi-[a-z]+"', html)
+        self.assertEqual(len(kpi_cards), 4)
+        for kpi_label in ("קריאות פתוחות", "בשיחה פעילה", "שובצו בהצלחה", "סייעות זמינות"):
+            self.assertIn(kpi_label, html)
+
+        # Asymmetric side panels & weekly coverage 5 unique Sun-Thu bars
+        self.assertIn("עדכונים חיים", html)
+        self.assertIn("כיסוי שבועי", html)
+        wk_match = re.search(r"const WEEKDAYS_SUN_THU = \[(.*?)\];", html, re.S)
+        self.assertIsNotNone(wk_match)
+        short_days = re.findall(r"short:\s*\"([^\"]+)\"", wk_match.group(1))
+        self.assertEqual(short_days, ["א'", "ב'", "ג'", "ד'", "ה'"])
+
+        # Candidate chat launcher opens substitute portal with ?name= and phone-sized dimensions
+        self.assertIn("width=390,height=780", html)
+        self.assertIn("?name=", html)
+
+    def test_api_state_and_substitute_route_work(self):
+        status, raw_state = self._get_text("/api/state")
+        self.assertEqual(status, 200)
+        state = json.loads(raw_state)
+        for key in ("gardens", "substitutes", "absences", "outreach_threads", "notifications"):
+            self.assertIn(key, state)
+
+        wa_status, wa_html = self._get_text(coord_app.SUBSTITUTE_PORTAL_PATH)
+        self.assertEqual(wa_status, 200)
+        self.assertIn("<!DOCTYPE html>", wa_html)
+
+        post_status, created = self._post_json(
+            "/api/absences",
+            {
+                "garden_name": "גן שקד",
+                "absent_staff_member": "דנה אברהם (סייעת קבועה)",
+                "shift_date": "2026-12-08",
+                "start_time": "08:00",
+                "end_time": "14:00",
+                "requirements": ["עזרה ראשונה"],
+                "notes": "בדיקת Phase 1",
+                "use_llm": False,
+            },
+        )
+        self.assertEqual(post_status, 200)
+        self.assertIn("absence", created)
+        self.assertIn("outreach_threads", created)
+
+        notif_status, notif_res = self._post_json("/api/notifications/read", {})
+        self.assertEqual(notif_status, 200)
+        self.assertTrue(notif_res.get("ok"))
 
 
 if __name__ == "__main__":

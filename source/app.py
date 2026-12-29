@@ -6,8 +6,9 @@ Features:
 2. Immediately and automatically:
    - Runs Stage 3 SQL availability filtering & heuristic ranking.
    - Sends WhatsApp confirmation requests to the Top 3 ranked substitutes.
-3. Clean coordinator dashboard with NO inline WhatsApp clutter — opens the
-   standalone substitute WhatsApp portal at ``/whatsapp`` in a dedicated tab.
+3. Coordinator dashboard opens the standalone substitute portal at ``/whatsapp``
+   from each ranked candidate (phone-sized window). The portal is not launched
+   from the coordinator header.
 4. Surfaces coordinator decision cards (Approve / Reject) whenever a substitute
    submits a partial-availability offer (late arrival / early leave).
 """
@@ -31,6 +32,8 @@ from source.outreach_manager import (
     process_candidate_whatsapp_reply,
     reject_partial_offer_by_coordinator,
 )
+
+SUBSTITUTE_PORTAL_PATH = "/whatsapp"
 
 
 def _get_gardens_catalog() -> List[Dict[str, Any]]:
@@ -60,225 +63,605 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>שיבוצית — מערכת רכזת שיבוץ סייעות</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Gveret+Levin&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #f1f5f9;
-    --surface: #ffffff;
-    --primary: #0d9488;
-    --primary-hover: #0f766e;
-    --accent: #f97316;
-    --accent-hover: #ea580c;
-    --text: #0f172a;
-    --muted: #64748b;
-    --border: #e2e8f0;
-    --open-bg: #eff6ff;
-    --open-text: #1d4ed8;
-    --prog-bg: #fef3c7;
-    --prog-text: #b45309;
-    --fill-bg: #dcfce7;
-    --fill-text: #15803d;
+    --primary: #149A83;
+    --primary-dark: #0F7F6C;
+    --primary-soft: #E6F7F4;
+    --cta: #F47852;
+    --cta-hover: #E5643D;
+    --cta-soft: #FFF1EC;
+    --sky: #2FAEE5;
+    --sky-soft: #EAF6FD;
+    --violet: #9A7BE8;
+    --violet-soft: #F3EEFC;
+    --amber: #F6B74C;
+    --amber-soft: #FEF7E8;
+    --text: #1B2733;
+    --text-soft: #4A5B6C;
+    --muted: #7B8A99;
+    --surface: #FFFFFF;
+    --surface-glass: rgba(255, 255, 255, 0.86);
+    --hairline: rgba(27, 39, 51, 0.07);
+    --shadow-sm: 0 4px 18px rgba(27, 39, 51, 0.045);
+    --shadow-md: 0 10px 30px rgba(27, 39, 51, 0.07);
+    --shadow-lg: 0 22px 54px rgba(27, 39, 51, 0.14);
+    --radius-card: 18px;
+    --radius-pill: 999px;
+    --sidebar-w: 232px;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-  }
-  .topbar {
-    background: linear-gradient(135deg, #0f766e, #115e59);
-    color: #fff;
-    padding: 18px 24px;
-    box-shadow: 0 2px 10px rgba(15, 118, 110, 0.2);
-  }
-  .topbar-inner {
-    max-width: 1060px;
-    margin: 0 auto;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  .brand h1 {
-    margin: 0;
-    font-size: 22px;
-    letter-spacing: -0.3px;
-  }
-  .brand p {
-    margin: 4px 0 0;
-    font-size: 13px;
-    opacity: 0.9;
-  }
-  .btn-report {
-    background: var(--accent);
-    color: #fff;
-    border: none;
-    padding: 11px 20px;
-    border-radius: 999px;
-    font-size: 14.5px;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 0 4px 12px rgba(249, 115, 22, 0.35);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    transition: transform 0.12s ease, background 0.15s ease;
-  }
-  .btn-report:hover {
-    background: var(--accent-hover);
-    transform: translateY(-1px);
-  }
-  .wa-portal-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: #008069;
-    color: #ffffff !important;
-    text-decoration: none;
-    padding: 9px 15px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 700;
-    border: 1px solid rgba(255, 255, 255, 0.28);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
-    transition: background 0.15s ease;
-  }
-  .wa-portal-link:hover { background: #016b58; }
-  .topbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .mode-picker {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.28);
-    padding: 7px 12px;
-    border-radius: 999px;
-    font-size: 12.5px;
-    font-weight: 700;
-    color: #fff;
-  }
-  .mode-picker select {
-    background: #ffffff;
-    color: #0f172a;
-    border: none;
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    font-family: inherit;
-  }
-  .nav-tabs {
-    background: #fff;
-    border-bottom: 1px solid var(--border);
-    padding: 0 24px;
-  }
-  .nav-tabs-inner {
-    max-width: 1060px;
-    margin: 0 auto;
-    display: flex;
-    gap: 8px;
-  }
-  .tab-btn {
-    background: transparent;
-    border: none;
-    border-bottom: 3px solid transparent;
-    padding: 13px 16px;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--muted);
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .tab-btn.active {
-    color: var(--primary-hover);
-    border-bottom-color: var(--primary);
-  }
-  .tab-pill {
-    background: #f1f5f9;
-    color: #334155;
-    font-size: 11.5px;
-    padding: 2px 8px;
-    border-radius: 999px;
-  }
-  .tab-btn.active .tab-pill {
-    background: #ccfbf1;
-    color: #0f766e;
-  }
-  .main {
-    max-width: 1060px;
-    margin: 22px auto;
-    padding: 0 18px 40px;
-  }
-  .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
-    margin-bottom: 20px;
-  }
-  @media (max-width: 640px) { .kpi-grid { grid-template-columns: 1fr; } }
-  .kpi-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 16px 18px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
-  }
-  .kpi-card .val { font-size: 26px; font-weight: 800; color: var(--primary); }
-  .kpi-card .lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
 
-  .alert-banner {
-    background: #ecfdf5;
-    border: 1px solid #6ee7b7;
-    border-right: 5px solid #059669;
-    border-radius: 12px;
-    padding: 14px 18px;
-    margin-bottom: 20px;
-    display: none;
-    box-shadow: 0 4px 14px rgba(5, 150, 105, 0.12);
-  }
-  .alert-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 8px;
-  }
-  .btn-ghost {
-    background: #fff;
-    border: 1px solid var(--border);
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    font-family: 'Assistant', system-ui, -apple-system, sans-serif;
     color: var(--text);
-    padding: 6px 12px;
-    border-radius: 8px;
-    font-size: 12px;
+    background:
+      radial-gradient(circle at 88% 8%, rgba(20, 154, 131, 0.10), transparent 34%),
+      radial-gradient(circle at 12% 14%, rgba(47, 174, 229, 0.11), transparent 36%),
+      radial-gradient(circle at 82% 88%, rgba(244, 120, 82, 0.09), transparent 38%),
+      radial-gradient(circle at 18% 82%, rgba(154, 123, 232, 0.10), transparent 38%),
+      linear-gradient(135deg, #F6FCFA 0%, #F4F9FE 36%, #FFF8F4 72%, #F8F5FE 100%);
+    background-attachment: fixed;
+  }
+
+  button, input, select, textarea {
+    font-family: 'Assistant', system-ui, -apple-system, sans-serif;
+  }
+
+  .app-shell {
+    display: flex;
+    min-height: 100vh;
+    width: 100%;
+  }
+
+  /* ================= Sidebar (Right, RTL) ================= */
+  .sidebar {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 22px 16px 18px;
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-left: 1px solid var(--hairline);
+    z-index: 30;
+  }
+
+  .brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 8px 20px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .brand-icon {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brand-wordmark {
+    font-family: 'Gveret Levin', cursive;
+    font-size: 27px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--primary);
+    letter-spacing: 0.2px;
+  }
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 3px;
+    font-weight: 600;
+  }
+
+  .sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+  }
+  .nav-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 14px;
+    font-size: 14.5px;
     font-weight: 600;
     cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+    text-align: right;
   }
-  .btn-ghost:hover { background: #f8fafc; }
-
-  .section-head {
-    display: flex;
-    justify-content: space-between;
+  .nav-item:hover {
+    background: rgba(20, 154, 131, 0.08);
+    color: var(--primary-dark);
+  }
+  .nav-item.active {
+    background: linear-gradient(135deg, #149A83 0%, #1CB39A 100%);
+    color: #FFFFFF;
+    box-shadow: 0 8px 20px rgba(20, 154, 131, 0.24);
+  }
+  .nav-item-main {
+    display: inline-flex;
     align-items: center;
-    margin-bottom: 12px;
-    flex-wrap: wrap;
     gap: 10px;
   }
-  .section-head h2 {
-    margin: 0;
-    font-size: 18px;
+  .nav-item svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .nav-count {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: rgba(27, 39, 51, 0.06);
+    color: var(--text-soft);
+    min-width: 24px;
+    text-align: center;
+  }
+  .nav-item.active .nav-count {
+    background: rgba(255, 255, 255, 0.24);
+    color: #FFFFFF;
   }
 
+  .ai-status-pill {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 13px;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(135deg, rgba(20, 154, 131, 0.10), rgba(47, 174, 229, 0.09));
+    border: 1px solid rgba(20, 154, 131, 0.18);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--primary-dark);
+  }
+  .glow-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #14B899;
+    box-shadow: 0 0 0 4px rgba(20, 184, 153, 0.22), 0 0 12px rgba(20, 184, 153, 0.55);
+    flex-shrink: 0;
+    animation: pulseGlow 2.4s ease-in-out infinite;
+  }
+  .glow-dot.offline {
+    background: var(--cta);
+    box-shadow: 0 0 0 4px rgba(244, 120, 82, 0.22);
+    animation: none;
+  }
+  @keyframes pulseGlow {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(20, 184, 153, 0.20), 0 0 8px rgba(20, 184, 153, 0.45); }
+    50% { box-shadow: 0 0 0 6px rgba(20, 184, 153, 0.12), 0 0 14px rgba(20, 184, 153, 0.65); }
+  }
+
+  /* ================= Main Workspace ================= */
+  .workspace {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 18px 26px 38px;
+    max-width: 1280px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  /* ================= Top Header Bar ================= */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 11px 16px;
+    margin-bottom: 22px;
+    background: var(--surface-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--hairline);
+    border-radius: 20px;
+    box-shadow: var(--shadow-sm);
+    position: sticky;
+    top: 12px;
+    z-index: 25;
+  }
+
+  .search-wrap {
+    flex: 1;
+    max-width: 400px;
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .search-wrap svg {
+    position: absolute;
+    right: 14px;
+    width: 17px;
+    height: 17px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    padding: 10px 42px 10px 36px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--hairline);
+    background: #F6F9FB;
+    color: var(--text);
+    font-size: 14px;
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    outline: none;
+  }
+  .search-input:focus {
+    background: #FFFFFF;
+    border-color: rgba(20, 154, 131, 0.45);
+    box-shadow: 0 0 0 4px rgba(20, 154, 131, 0.10);
+  }
+  .search-clear {
+    position: absolute;
+    left: 10px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 4px;
+    display: none;
+  }
+  .search-clear.visible { display: inline-flex; }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .sync-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--primary-soft);
+    border: 1px solid rgba(20, 154, 131, 0.16);
+    color: var(--primary-dark);
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .sync-badge.offline {
+    background: var(--cta-soft);
+    border-color: rgba(244, 120, 82, 0.25);
+    color: #C24124;
+  }
+  .sync-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+  .sync-badge.offline .sync-dot { background: var(--cta); }
+
+  /* Bell & Popover */
+  .notif-wrap {
+    position: relative;
+  }
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--hairline);
+    background: #FFFFFF;
+    color: var(--text-soft);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+  }
+  .icon-btn:hover {
+    background: #F4F8FA;
+    color: var(--primary);
+    transform: translateY(-1px);
+  }
+  .icon-btn svg { width: 19px; height: 19px; }
+  .notif-badge {
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: var(--radius-pill);
+    background: var(--cta);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #FFFFFF;
+  }
+  .notif-badge.visible { display: inline-flex; }
+
+  .notif-popover {
+    position: absolute;
+    top: 48px;
+    left: 0;
+    width: 340px;
+    max-width: calc(100vw - 32px);
+    background: #FFFFFF;
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
+    box-shadow: var(--shadow-lg);
+    padding: 14px;
+    display: none;
+    z-index: 60;
+  }
+  .notif-popover.open { display: block; }
+  .notif-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .notif-pop-head h3 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .notif-pop-list {
+    max-height: 290px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .notif-item {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #F8FAFC;
+    border: 1px solid var(--hairline);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .notif-item.unread {
+    background: var(--primary-soft);
+    border-color: rgba(20, 154, 131, 0.22);
+  }
+  .notif-item-title {
+    font-weight: 700;
+    color: var(--text);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+  .notif-item-time {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .notif-empty {
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 20px 10px;
+  }
+
+  .coord-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #9A7BE8 0%, #2FAEE5 100%);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(154, 123, 232, 0.25);
+  }
+
+  .btn-report {
+    background: linear-gradient(135deg, #F47852 0%, #F78D68 100%);
+    color: #FFFFFF;
+    border: none;
+    padding: 10px 18px;
+    border-radius: var(--radius-pill);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    box-shadow: 0 8px 20px rgba(244, 120, 82, 0.30);
+    transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn-report:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 11px 24px rgba(244, 120, 82, 0.36);
+    filter: brightness(1.02);
+  }
+
+  /* ================= Page Title Row ================= */
+  .page-intro {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .page-intro h1 {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    color: var(--text);
+  }
+  .page-intro p {
+    margin: 3px 0 0;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+
+  /* ================= 4-Card KPI Bento Row ================= */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+  .kpi-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    padding: 18px 18px 16px;
+    border: 1px solid var(--hairline);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+  .kpi-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 4px;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
+  .kpi-coral {
+    background: linear-gradient(155deg, #FFFFFF 45%, #FFF3EE 100%);
+  }
+  .kpi-coral::before { background: var(--cta); }
+  .kpi-sky {
+    background: linear-gradient(155deg, #FFFFFF 45%, #EEF8FE 100%);
+  }
+  .kpi-sky::before { background: var(--sky); }
+  .kpi-teal {
+    background: linear-gradient(155deg, #FFFFFF 45%, #ECFAF7 100%);
+  }
+  .kpi-teal::before { background: var(--primary); }
+  .kpi-violet {
+    background: linear-gradient(155deg, #FFFFFF 45%, #F5F1FE 100%);
+  }
+  .kpi-violet::before { background: var(--violet); }
+
+  .kpi-meta { min-width: 0; }
+  .kpi-label {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text-soft);
+    margin-bottom: 5px;
+  }
+  .kpi-value {
+    font-size: 31px;
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 5px;
+    font-weight: 600;
+  }
+  .kpi-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .kpi-icon svg { width: 22px; height: 22px; }
+  .kpi-coral .kpi-icon { background: var(--cta-soft); color: var(--cta); }
+  .kpi-sky .kpi-icon { background: var(--sky-soft); color: var(--sky); }
+  .kpi-teal .kpi-icon { background: var(--primary-soft); color: var(--primary); }
+  .kpi-violet .kpi-icon { background: var(--violet-soft); color: var(--violet); }
+
+  /* ================= Asymmetric Two-Column Bento Grid ================= */
+  .bento-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .bento-side {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .panel-card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-card);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .panel-head h2 {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .panel-head .panel-sub {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  /* ================= Absence Request Cards ================= */
   .calls-list {
     display: flex;
     flex-direction: column;
@@ -286,168 +669,316 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   .call-card {
     background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 18px 20px;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+    border: 1px solid var(--hairline);
+    border-radius: 20px;
+    padding: 20px 22px;
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow 0.16s ease;
+  }
+  .call-card:hover {
+    box-shadow: var(--shadow-md);
   }
   .call-top {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
+    gap: 14px;
     flex-wrap: wrap;
+    margin-bottom: 12px;
   }
-  .call-title {
+  .call-title-row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-bottom: 6px;
+    gap: 9px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
   }
-  .call-title h3 {
+  .call-title-row h3 {
     margin: 0;
-    font-size: 18px;
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--text);
   }
   .ticket-pill {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
-    color: var(--muted);
-    background: #f1f5f9;
-    padding: 2px 8px;
-    border-radius: 6px;
+    color: var(--text-soft);
+    background: #F1F5F8;
+    border: 1px solid var(--hairline);
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
   }
-  .call-meta {
-    font-size: 13.5px;
-    color: #334155;
-    line-height: 1.65;
+  .call-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
   }
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-soft);
+    background: #F7F9FB;
+    border: 1px solid var(--hairline);
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+  }
+  .req-pill {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--violet-soft);
+    color: #5D3FD3;
+  }
+  .call-note {
+    margin-top: 9px;
+    font-size: 12.5px;
+    color: var(--text-soft);
+    background: #FAFBFD;
+    border-radius: 10px;
+    padding: 7px 11px;
+    border: 1px solid var(--hairline);
+  }
+
   .status-pill {
     padding: 6px 13px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-size: 12.5px;
     font-weight: 700;
-    display: inline-block;
-  }
-  .status-OPEN { background: var(--open-bg); color: var(--open-text); }
-  .status-IN_PROGRESS { background: var(--prog-bg); color: var(--prog-text); }
-  .status-FILLED { background: var(--fill-bg); color: var(--fill-text); }
-
-  .pipeline-section {
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
-  }
-  .sub-header {
-    font-size: 13.5px;
-    font-weight: 800;
-    color: #0f766e;
-    margin-bottom: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .rank-table, .roster-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-    background: #fff;
-  }
-  .rank-table th, .rank-table td,
-  .roster-table th, .roster-table td {
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
-    text-align: right;
-  }
-  .rank-table th, .roster-table th {
-    background: #f8fafc;
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .rank-badge {
-    background: #0d9488;
-    color: #fff;
-    font-weight: 800;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 12px;
-  }
-  .sent-tag {
-    display: inline-block;
-    background: #dbeafe;
-    color: #1e40af;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 6px;
-    margin-right: 4px;
-  }
-  .score-pill {
-    background: #ecfdf5;
-    color: #065f46;
-    border: 1px solid #a7f3d0;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 6px;
-  }
-  .excluded-note {
-    margin-top: 8px;
-    font-size: 12px;
-    color: var(--muted);
-    background: #f8fafc;
-    padding: 8px 10px;
-    border-radius: 8px;
-  }
-
-  /* Compact Outreach Status Bar (replaces heavy inline chat grid) */
-  .outreach-summary-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-top: 10px;
-    padding: 10px 12px;
-    background: #f8fafc;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
-  .outreach-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .outreach-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: #fff;
-    border: 1px solid #cbd5e1;
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 12px;
+    white-space: nowrap;
   }
-  .wa-status {
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
-  }
-  .wa-SENT, .wa-PENDING, .wa-QUESTION_ANSWERED { background: #fef3c7; color: #92400e; }
-  .wa-CONFIRMED_ASSIGNED { background: #dcfce7; color: #15803d; }
-  .wa-DECLINED { background: #fee2e2; color: #b91c1c; }
-  .wa-CLOSED_FILLED { background: #e2e8f0; color: #475569; }
-  .wa-PARTIAL_OFFER, .wa-ESCALATED { background: #ffedd5; color: #c2410c; }
+  .status-OPEN { background: var(--sky-soft); color: #1678A8; }
+  .status-IN_PROGRESS { background: var(--amber-soft); color: #9C6509; }
+  .status-FILLED { background: var(--primary-soft); color: var(--primary-dark); }
 
-  /* Coordinator Decision Card for Partial / Escalated Offers */
-  .decision-card {
-    margin-top: 10px;
+  .assigned-banner {
+    margin: 10px 0 12px;
+    padding: 10px 14px;
+    background: linear-gradient(90deg, #E8F8F4 0%, #F2FCF9 100%);
+    border: 1px solid rgba(20, 154, 131, 0.22);
+    border-radius: 13px;
+    color: var(--primary-dark);
+    font-size: 13.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ai-hint-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    margin: 10px 0 14px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #EEFBF7 0%, #F4F0FD 100%);
+    border: 1px solid rgba(154, 123, 232, 0.16);
+    font-size: 13px;
+    color: var(--text-soft);
+    line-height: 1.45;
+  }
+  .ai-hint-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    color: var(--violet);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(154, 123, 232, 0.18);
+  }
+  .ai-hint-icon svg { width: 15px; height: 15px; }
+
+  /* Ranked Substitute Rows (no dense gridlines) */
+  .rank-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rank-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(150px, 1.1fr) auto auto;
+    align-items: center;
+    gap: 14px;
     padding: 12px 14px;
-    background: #fff7ed;
-    border: 1px solid #fdba74;
-    border-right: 4px solid #ea580c;
-    border-radius: 10px;
+    border-radius: 15px;
+    background: #FAFBFD;
+    border: 1px solid var(--hairline);
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .rank-row:hover {
+    background: #F4FAF9;
+    border-color: rgba(20, 154, 131, 0.18);
+  }
+  .cand-identity {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+  }
+  .cand-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .cand-rank-dot {
+    position: absolute;
+    bottom: -2px;
+    right: -2px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    color: var(--text);
+    font-size: 10px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--hairline);
+  }
+  .cand-info { min-width: 0; }
+  .cand-name {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cand-phone {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+  .cand-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+  }
+  .mini-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    background: #FFFFFF;
+    border: 1px solid var(--hairline);
+    color: var(--text-soft);
+  }
+  .mini-pill.cert {
+    background: #E9F7F4;
+    border-color: transparent;
+    color: var(--primary-dark);
+  }
+  .mini-pill.exp {
+    background: var(--sky-soft);
+    border-color: transparent;
+    color: #1678A8;
+  }
+
+  .score-box {
+    min-width: 0;
+  }
+  .score-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 5px;
+    color: var(--text);
+  }
+  .score-bar-track {
+    width: 100%;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: #E8EEF3;
+    overflow: hidden;
+  }
+  .score-bar-fill {
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(90deg, #2FAEE5 0%, #149A83 100%);
+    transition: width 0.3s ease;
+  }
+  .score-breakdown {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 5px;
+    white-space: nowrap;
+  }
+
+  .row-status-pill {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    white-space: nowrap;
+  }
+  .rs-SENT, .rs-PENDING, .rs-QUESTION_ANSWERED { background: var(--amber-soft); color: #9C6509; }
+  .rs-CONFIRMED_ASSIGNED { background: var(--primary-soft); color: var(--primary-dark); }
+  .rs-DECLINED { background: #FEECEB; color: #B43B32; }
+  .rs-CLOSED_FILLED { background: #EEF2F6; color: #64748B; }
+  .rs-PARTIAL_OFFER, .rs-ESCALATED { background: var(--cta-soft); color: #C24124; }
+  .rs-NONE { background: #F1F5F8; color: var(--muted); }
+
+  .chat-launch-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: var(--primary);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 5px 14px rgba(20, 154, 131, 0.28);
+    transition: transform 0.12s ease, background 0.15s ease;
+  }
+  .chat-launch-btn:hover {
+    background: var(--primary-dark);
+    transform: translateY(-1px) scale(1.04);
+  }
+  .chat-launch-btn svg { width: 17px; height: 17px; }
+
+  .excluded-note {
+    margin-top: 11px;
+    font-size: 12px;
+    color: var(--muted);
+    background: #F8FAFC;
+    padding: 8px 12px;
+    border-radius: 11px;
+    border: 1px solid var(--hairline);
+  }
+
+  /* Coordinator Decision Card */
+  .decision-card {
+    margin-top: 12px;
+    padding: 13px 15px;
+    background: linear-gradient(135deg, #FFF5F0 0%, #FFF9F2 100%);
+    border: 1px solid rgba(244, 120, 82, 0.28);
+    border-right: 4px solid var(--cta);
+    border-radius: 14px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -456,7 +987,7 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   .decision-info {
     font-size: 13px;
-    color: #7c2d12;
+    color: #7D331B;
     line-height: 1.5;
   }
   .decision-actions {
@@ -465,38 +996,201 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     flex-wrap: wrap;
   }
   .btn-approve-partial {
-    background: #16a34a;
-    color: #fff;
+    background: var(--primary);
+    color: #FFFFFF;
     border: none;
-    padding: 7px 13px;
-    border-radius: 8px;
+    padding: 8px 13px;
+    border-radius: var(--radius-pill);
     font-size: 12.5px;
     font-weight: 700;
     cursor: pointer;
   }
-  .btn-approve-partial:hover { background: #15803d; }
+  .btn-approve-partial:hover { background: var(--primary-dark); }
   .btn-reject-partial {
-    background: #fff;
-    color: #b91c1c;
-    border: 1px solid #fecaca;
-    padding: 7px 13px;
-    border-radius: 8px;
+    background: #FFFFFF;
+    color: #B43B32;
+    border: 1px solid rgba(180, 59, 50, 0.25);
+    padding: 8px 13px;
+    border-radius: var(--radius-pill);
     font-size: 12.5px;
     font-weight: 700;
     cursor: pointer;
   }
-  .btn-reject-partial:hover { background: #fef2f2; }
+  .btn-reject-partial:hover { background: #FFF5F5; }
 
+  /* ================= Live Updates Timeline ================= */
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    position: relative;
+  }
+  .timeline-item {
+    display: flex;
+    gap: 12px;
+    padding-bottom: 14px;
+    position: relative;
+  }
+  .timeline-item:last-child { padding-bottom: 0; }
+  .timeline-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex-shrink: 0;
+    width: 14px;
+  }
+  .timeline-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    margin-top: 4px;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 4px rgba(20, 154, 131, 0.12);
+  }
+  .timeline-dot.teal { background: var(--primary); box-shadow: 0 0 0 4px rgba(20, 154, 131, 0.14); }
+  .timeline-dot.sky { background: var(--sky); box-shadow: 0 0 0 4px rgba(47, 174, 229, 0.14); }
+  .timeline-dot.coral { background: var(--cta); box-shadow: 0 0 0 4px rgba(244, 120, 82, 0.14); }
+  .timeline-dot.violet { background: var(--violet); box-shadow: 0 0 0 4px rgba(154, 123, 232, 0.14); }
+  .timeline-dot.amber { background: var(--amber); box-shadow: 0 0 0 4px rgba(246, 183, 76, 0.18); }
+  .timeline-line {
+    width: 2px;
+    flex: 1;
+    background: #E9EEF3;
+    margin-top: 5px;
+  }
+  .timeline-item:last-child .timeline-line { display: none; }
+  .timeline-body {
+    min-width: 0;
+    flex: 1;
+  }
+  .timeline-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.35;
+  }
+  .timeline-desc {
+    font-size: 12px;
+    color: var(--text-soft);
+    margin-top: 2px;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .timeline-time {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 3px;
+    font-weight: 600;
+  }
+
+  /* ================= Weekly Coverage Bar Chart ================= */
+  .coverage-chart {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    height: 170px;
+    padding: 18px 8px 4px;
+    direction: rtl;
+  }
+  .cov-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    justify-content: flex-end;
+    gap: 7px;
+  }
+  .cov-val {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .cov-track {
+    width: 100%;
+    max-width: 38px;
+    flex: 1;
+    background: #F0F4F8;
+    border-radius: 12px;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+  }
+  .cov-bar {
+    width: 100%;
+    border-radius: 12px;
+    background: linear-gradient(180deg, #149A83 0%, #3FC1AB 100%);
+    transition: height 0.35s ease;
+    min-height: 4px;
+  }
+  .cov-bar.low {
+    background: linear-gradient(180deg, #F47852 0%, #F9A287 100%);
+  }
+  .cov-bar.mid {
+    background: linear-gradient(180deg, #2FAEE5 0%, #73CCF1 100%);
+  }
+  .cov-day {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-soft);
+  }
+  .cov-pct {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: -5px;
+  }
+  .cov-caption {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline);
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  /* ================= Roster Table (Substitutes View) ================= */
   .roster-card {
     background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-card);
     padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
     overflow-x: auto;
   }
-  .day-cell {
-    text-align: center !important;
+  .roster-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0 8px;
+    font-size: 13.5px;
   }
+  .roster-table th {
+    padding: 6px 10px;
+    text-align: right;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .roster-table tbody tr {
+    background: #FAFBFD;
+  }
+  .roster-table tbody td {
+    padding: 11px 10px;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .roster-table tbody td:first-child {
+    border-right: 1px solid var(--hairline);
+    border-radius: 0 13px 13px 0;
+  }
+  .roster-table tbody td:last-child {
+    border-left: 1px solid var(--hairline);
+    border-radius: 13px 0 0 13px;
+  }
+  .day-cell { text-align: center !important; }
   .day-cell input[type="checkbox"] {
     width: 17px;
     height: 17px;
@@ -505,44 +1199,194 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   .btn-save-row {
     background: var(--primary);
-    color: #fff;
+    color: #FFFFFF;
     border: none;
-    padding: 5px 11px;
-    border-radius: 7px;
-    font-size: 12px;
+    padding: 6px 13px;
+    border-radius: var(--radius-pill);
+    font-size: 12.5px;
     font-weight: 700;
     cursor: pointer;
   }
-  .btn-save-row:hover { background: var(--primary-hover); }
+  .btn-save-row:hover { background: var(--primary-dark); }
+
+  /* ================= Weekly Calendar View ================= */
+  .calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
+    direction: rtl;
+  }
+  .cal-col {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-card);
+    padding: 14px;
+    box-shadow: var(--shadow-sm);
+    min-height: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .cal-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .cal-avail-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+  }
+  .cal-section-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .cal-shift-card {
+    padding: 9px 10px;
+    border-radius: 12px;
+    background: #F7F9FB;
+    border: 1px solid var(--hairline);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .cal-shift-card.filled { background: var(--primary-soft); border-color: rgba(20, 154, 131, 0.20); }
+  .cal-shift-card.prog { background: var(--amber-soft); border-color: rgba(246, 183, 76, 0.28); }
+  .cal-sub-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .cal-sub-chip {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: var(--radius-pill);
+    background: #F2F6FA;
+    color: var(--text-soft);
+  }
+
+  /* ================= Settings View ================= */
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .setting-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 3px;
+  }
+  .setting-desc {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .mode-select {
+    border: 1px solid var(--hairline);
+    background: #F6F9FB;
+    color: var(--text);
+    border-radius: var(--radius-pill);
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 46px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch-slider {
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+    background: #D7E0E8;
+    border-radius: var(--radius-pill);
+    transition: 0.2s;
+  }
+  .switch-slider::before {
+    content: '';
+    position: absolute;
+    height: 20px;
+    width: 20px;
+    right: 3px;
+    bottom: 3px;
+    background: #FFFFFF;
+    border-radius: 50%;
+    transition: 0.2s;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  }
+  .switch input:checked + .switch-slider { background: var(--primary); }
+  .switch input:checked + .switch-slider::before { transform: translateX(-20px); }
+
+  /* ================= Generic Helpers ================= */
+  .btn-ghost {
+    background: #FFFFFF;
+    border: 1px solid var(--hairline);
+    color: var(--text-soft);
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+  .btn-ghost:hover { background: #F4F7FA; color: var(--text); }
 
   .empty-state {
     background: var(--surface);
-    border: 2px dashed #cbd5e1;
-    border-radius: 16px;
-    padding: 42px 20px;
+    border: 2px dashed rgba(27, 39, 51, 0.12);
+    border-radius: 20px;
+    padding: 46px 22px;
     text-align: center;
     color: var(--muted);
   }
 
-  /* Modal */
+  /* ================= Modal ================= */
   .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.55);
+    background: rgba(27, 39, 51, 0.40);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     display: none;
     align-items: center;
     justify-content: center;
     padding: 16px;
-    z-index: 1000;
+    z-index: 100;
   }
   .modal-backdrop.open { display: flex; }
   .modal-card {
-    background: #fff;
+    background: #FFFFFF;
     width: 100%;
     max-width: 560px;
-    border-radius: 18px;
-    padding: 22px 24px;
-    box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+    border-radius: 22px;
+    padding: 24px 26px;
+    box-shadow: var(--shadow-lg);
+    border: 1px solid var(--hairline);
     max-height: 92vh;
     overflow-y: auto;
   }
@@ -550,34 +1394,47 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 14px;
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 10px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--hairline);
+    padding-bottom: 12px;
   }
-  .modal-top h2 { margin: 0; font-size: 19px; }
+  .modal-top h2 { margin: 0; font-size: 19px; font-weight: 700; color: var(--text); }
   .close-x {
-    background: transparent;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #F4F7FA;
     border: none;
-    font-size: 22px;
+    font-size: 20px;
     cursor: pointer;
-    color: var(--muted);
+    color: var(--text-soft);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
+  .close-x:hover { background: #E9EFF4; }
   .field { margin-bottom: 13px; }
   .field label {
     display: block;
     font-size: 13px;
     font-weight: 700;
-    color: #334155;
+    color: var(--text-soft);
     margin-bottom: 5px;
   }
   .field input, .field select, .field textarea {
     width: 100%;
-    padding: 10px 12px;
-    border: 1px solid #cbd5e1;
-    border-radius: 10px;
+    padding: 10px 13px;
+    border: 1px solid rgba(27, 39, 51, 0.14);
+    border-radius: 12px;
     font-size: 14px;
-    font-family: inherit;
-    background: #fff;
+    background: #FAFBFD;
+    color: var(--text);
+    outline: none;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    background: #FFFFFF;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(20, 154, 131, 0.12);
   }
   .row-2 {
     display: grid;
@@ -585,22 +1442,22 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     gap: 10px;
   }
   .garden-card-preview {
-    background: #f0fdfa;
-    border: 1px solid #99f6e4;
-    border-radius: 10px;
-    padding: 10px 12px;
+    background: var(--primary-soft);
+    border: 1px solid rgba(20, 154, 131, 0.22);
+    border-radius: 12px;
+    padding: 10px 13px;
     font-size: 12.5px;
-    color: #115e59;
+    color: var(--primary-dark);
     margin-bottom: 13px;
     line-height: 1.5;
   }
   .day-avail-preview {
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-radius: 10px;
-    padding: 9px 12px;
+    background: var(--sky-soft);
+    border: 1px solid rgba(47, 174, 229, 0.22);
+    border-radius: 12px;
+    padding: 10px 13px;
     font-size: 12.5px;
-    color: #1e3a8a;
+    color: #165B7D;
     margin-bottom: 13px;
     line-height: 1.5;
   }
@@ -608,20 +1465,20 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
-    background: #f8fafc;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 9px 12px;
+    background: #F7F9FB;
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    padding: 10px 12px;
   }
   .checks label {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     margin: 0;
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
   }
-  .checks input { width: auto; }
+  .checks input { width: auto; accent-color: var(--primary); }
   .modal-actions {
     display: flex;
     justify-content: flex-end;
@@ -629,149 +1486,345 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     margin-top: 18px;
   }
   .btn-submit {
-    background: var(--primary);
-    color: #fff;
+    background: linear-gradient(135deg, #F47852 0%, #F78D68 100%);
+    color: #FFFFFF;
     border: none;
-    padding: 11px 20px;
-    border-radius: 10px;
-    font-size: 15px;
+    padding: 10px 20px;
+    border-radius: var(--radius-pill);
+    font-size: 14.5px;
     font-weight: 700;
     cursor: pointer;
+    box-shadow: 0 6px 16px rgba(244, 120, 82, 0.28);
   }
-  .btn-submit:hover { background: var(--primary-hover); }
   .btn-submit:disabled { opacity: 0.6; cursor: wait; }
+
   .toast {
     position: fixed;
     bottom: 22px;
     left: 22px;
-    background: #0f172a;
-    color: #fff;
+    background: #1B2733;
+    color: #FFFFFF;
     padding: 12px 18px;
-    border-radius: 10px;
-    font-size: 14px;
-    box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+    border-radius: 14px;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-shadow: var(--shadow-lg);
     display: none;
-    z-index: 1100;
+    z-index: 120;
+  }
+
+  /* ================= Responsive Collapse ================= */
+  @media (max-width: 1120px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bento-main { grid-template-columns: 1fr; }
+    .calendar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .settings-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 900px) {
+    .app-shell { flex-direction: column; }
+    .sidebar {
+      width: 100%;
+      height: auto;
+      position: static;
+      border-left: none;
+      border-bottom: 1px solid var(--hairline);
+      padding: 12px 16px;
+      gap: 10px;
+    }
+    .brand-lockup { padding: 0; margin: 0; border-bottom: none; }
+    .sidebar-nav { flex-direction: row; flex-wrap: wrap; }
+    .nav-item { width: auto; padding: 8px 12px; font-size: 13px; }
+    .ai-status-pill { display: none; }
+    .workspace { padding: 14px 14px 32px; }
+    .topbar { flex-wrap: wrap; position: static; }
+    .search-wrap { max-width: none; width: 100%; order: 2; }
+    .topbar-right { width: 100%; justify-content: space-between; order: 1; }
+    .rank-row { grid-template-columns: 1fr auto; }
+    .score-box { grid-column: 1 / -1; }
+  }
+  @media (max-width: 560px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+    .calendar-grid { grid-template-columns: 1fr; }
+    .sync-badge { display: none; }
   }
 </style>
 </head>
 <body>
 
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand">
-      <h1>שיבוצית — מוקד רכזת סייעות</h1>
-      <p>דיווח היעדרות ← דירוג אוטומטי ← פנייה ל-3 סייעות מובילות ← שיבוץ חכם</p>
-    </div>
-    <div class="topbar-actions">
-      <label class="mode-picker">
-        <span>מצב הפעלה:</span>
-        <select id="llmModeSelect">
-          <option value="false" selected>הדמיה חכמה</option>
-          <option value="true">מודל AI אמיתי</option>
-        </select>
-      </label>
-      <a href="/whatsapp" target="_blank" class="wa-portal-link">📱 פתח מסך וואטסאפ סייעות ↗</a>
-      <button type="button" class="btn-report" onclick="openReportModal()">
-        <span>+</span>
-        <span>דיווח היעדרות</span>
-      </button>
-    </div>
-  </div>
-</header>
-
-<nav class="nav-tabs">
-  <div class="nav-tabs-inner">
-    <button type="button" id="tabCallsBtn" class="tab-btn active" onclick="switchTab('calls')">
-      <span>קריאות היעדרות ושיבוץ חי</span>
-      <span class="tab-pill" id="tabCallsCount">0</span>
-    </button>
-    <button type="button" id="tabRosterBtn" class="tab-btn" onclick="switchTab('roster')">
-      <span>מאגר סייעות וזמינות שבועית</span>
-      <span class="tab-pill" id="tabRosterCount">0</span>
-    </button>
-  </div>
-</nav>
-
-<main class="main">
-
-  <!-- VIEW 1: קריאות היעדרות ושיבוץ חי -->
-  <div id="viewCalls">
-    <div id="alertsBanner" class="alert-banner">
-      <div class="alert-header">
-        <b style="color:#065f46; font-size:15.5px;">🔔 התראת שיבוץ סופית לרכזת</b>
-        <button type="button" class="btn-ghost" onclick="markAlertsRead()">סמן כנקרא</button>
+<div class="app-shell">
+  <!-- Right Vertical Sidebar -->
+  <aside class="sidebar" aria-label="ניווט ראשי">
+    <div class="brand-lockup">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="38" height="38" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M20 4C15.8 4 13 8.2 15.2 12.8L20 20L24.8 12.8C27 8.2 24.2 4 20 4Z" fill="#149A83"/>
+          <path d="M36 20C36 15.8 31.8 13 27.2 15.2L20 20L27.2 24.8C31.8 27 36 24.2 36 20Z" fill="#F47852"/>
+          <path d="M20 36C24.2 36 27 31.8 24.8 27.2L20 20L15.2 27.2C13 31.8 15.8 36 20 36Z" fill="#F6B74C"/>
+          <path d="M4 20C4 24.2 8.2 27 12.8 24.8L20 20L12.8 15.2C8.2 13 4 15.8 4 20Z" fill="#2FAEE5"/>
+          <circle cx="20" cy="20" r="3.4" fill="#FFFFFF"/>
+        </svg>
       </div>
-      <div id="alertsList" style="font-size:14px; color:#064e3b; line-height:1.6;"></div>
-    </div>
-
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div>
-          <div class="lbl">ממתינות לדירוג</div>
-          <div style="font-size:11px; color:#94a3b8;">קריאות פתוחות</div>
-        </div>
-        <div class="val" id="kpiOpen">0</div>
-      </div>
-      <div class="kpi-card">
-        <div>
-          <div class="lbl">נשלחו הודעות וואטסאפ</div>
-          <div style="font-size:11px; color:#94a3b8;">ממתין לאישור מ-3 המדורגות</div>
-        </div>
-        <div class="val" id="kpiInProgress" style="color:#d97706;">0</div>
-      </div>
-      <div class="kpi-card">
-        <div>
-          <div class="lbl">שובצו בהצלחה</div>
-          <div style="font-size:11px; color:#94a3b8;">הראשונה שאישרה שובצה</div>
-        </div>
-        <div class="val" id="kpiFilled" style="color:#16a34a;">0</div>
-      </div>
-    </div>
-
-    <div class="section-head">
-      <h2>קריאות היעדרות</h2>
-      <button type="button" class="btn-ghost" onclick="refreshApp()">רענן נתונים</button>
-    </div>
-
-    <div id="callsContainer" class="calls-list"></div>
-  </div>
-
-  <!-- VIEW 2: מאגר סייעות וזמינות שבועית -->
-  <div id="viewRoster" style="display:none;">
-    <div class="section-head">
       <div>
-        <h2>מאגר סייעות ולוח זמינות שבועי</h2>
-        <div style="font-size:13px; color:#64748b; margin-top:3px;">
-          כאן ניתן לראות אילו סייעות זמינות בכל יום בשבוע, וכן לעדכן ימי עבודה לכל סייעת.
-        </div>
+        <div class="brand-wordmark">שיבוצית</div>
+        <div class="brand-sub">מוקד רכזת חכם</div>
       </div>
     </div>
 
-    <div class="roster-card">
-      <table class="roster-table">
-        <thead>
-          <tr>
-            <th>שם הסייעת</th>
-            <th>שכונה</th>
-            <th>ניסיון</th>
-            <th>הכשרות</th>
-            <th>שעות זמינות</th>
-            <th class="day-cell">א'</th>
-            <th class="day-cell">ב'</th>
-            <th class="day-cell">ג'</th>
-            <th class="day-cell">ד'</th>
-            <th class="day-cell">ה'</th>
-            <th class="day-cell">ו'</th>
-            <th>פעולה</th>
-          </tr>
-        </thead>
-        <tbody id="rosterBody"></tbody>
-      </table>
-    </div>
-  </div>
+    <nav class="sidebar-nav">
+      <button type="button" class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+        <span class="nav-item-main">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
+          <span>לוח בקרה</span>
+        </span>
+      </button>
+      <button type="button" class="nav-item" data-view="live" onclick="switchView('live')">
+        <span class="nav-item-main">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <span>קריאות חיות</span>
+        </span>
+        <span class="nav-count" id="navLiveCount">0</span>
+      </button>
+      <button type="button" class="nav-item" data-view="roster" onclick="switchView('roster')">
+        <span class="nav-item-main">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>מאגר סייעות</span>
+        </span>
+        <span class="nav-count" id="navRosterCount">0</span>
+      </button>
+      <button type="button" class="nav-item" data-view="calendar" onclick="switchView('calendar')">
+        <span class="nav-item-main">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span>יומן שבועי</span>
+        </span>
+      </button>
+      <button type="button" class="nav-item" data-view="settings" onclick="switchView('settings')">
+        <span class="nav-item-main">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>הגדרות</span>
+        </span>
+      </button>
+    </nav>
 
-</main>
+    <div class="ai-status-pill" id="aiSidebarPill">
+      <span class="glow-dot" id="aiSidebarDot"></span>
+      <span>AI פעיל — מסונכרן</span>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="workspace">
+    <!-- Minimalist Top Header Bar -->
+    <header class="topbar">
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="globalSearch" class="search-input" placeholder="חיפוש..." autocomplete="off" oninput="onSearchInput(this.value)" />
+        <button type="button" id="searchClearBtn" class="search-clear" aria-label="נקה חיפוש" onclick="clearSearch()">&times;</button>
+      </div>
+
+      <div class="topbar-right">
+        <span class="sync-badge" id="liveSyncBadge">
+          <span class="sync-dot"></span>
+          <span id="liveSyncText">מסונכרן חי</span>
+        </span>
+
+        <div class="notif-wrap">
+          <button type="button" class="icon-btn" id="notifBellBtn" aria-label="התראות" onclick="toggleNotifPopover(event)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="notif-badge" id="notifBadge">0</span>
+          </button>
+          <div class="notif-popover" id="notifPopover" onclick="event.stopPropagation()">
+            <div class="notif-pop-head">
+              <h3>התראות שיבוץ</h3>
+              <button type="button" class="btn-ghost" onclick="markAlertsRead()">סמן כנקרא</button>
+            </div>
+            <div class="notif-pop-list" id="notifList"></div>
+          </div>
+        </div>
+
+        <span class="coord-avatar" title="רכזת שיבוץ">רז</span>
+
+        <button type="button" class="btn-report" onclick="openReportModal()">
+          <span>+</span>
+          <span>דיווח היעדרות</span>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <!-- VIEW 1: לוח בקרה -->
+      <section id="viewDashboard">
+        <div class="page-intro">
+          <div>
+            <h1>לוח בקרה</h1>
+            <p>מעקב חי אחר קריאות היעדרות, דירוג AI וזמינות סייעות שבועית</p>
+          </div>
+        </div>
+
+        <!-- 4-Card KPI Bento Row -->
+        <div class="kpi-grid" id="kpiGrid">
+          <div class="kpi-card kpi-coral">
+            <div class="kpi-meta">
+              <div class="kpi-label">קריאות פתוחות</div>
+              <div class="kpi-value" id="kpiOpen">0</div>
+              <div class="kpi-sub" id="kpiOpenSub">ממתינות לשיבוץ</div>
+            </div>
+            <div class="kpi-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            </div>
+          </div>
+
+          <div class="kpi-card kpi-sky">
+            <div class="kpi-meta">
+              <div class="kpi-label">בשיחה פעילה</div>
+              <div class="kpi-value" id="kpiActiveChats">0</div>
+              <div class="kpi-sub">שיחות סייעות פתוחות</div>
+            </div>
+            <div class="kpi-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </div>
+          </div>
+
+          <div class="kpi-card kpi-teal">
+            <div class="kpi-meta">
+              <div class="kpi-label">שובצו בהצלחה</div>
+              <div class="kpi-value" id="kpiFilled">0</div>
+              <div class="kpi-sub">משמרות שנסגרו</div>
+            </div>
+            <div class="kpi-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </div>
+          </div>
+
+          <div class="kpi-card kpi-violet">
+            <div class="kpi-meta">
+              <div class="kpi-label">סייעות זמינות</div>
+              <div class="kpi-value" id="kpiAvailableSubs">0</div>
+              <div class="kpi-sub" id="kpiAvailableSubsSub">במאגר הפעיל</div>
+            </div>
+            <div class="kpi-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Asymmetric Two-Column Bento Grid -->
+        <div class="bento-main">
+          <div id="callsContainer" class="calls-list"></div>
+
+          <aside class="bento-side">
+            <div class="panel-card">
+              <div class="panel-head">
+                <h2>עדכונים חיים</h2>
+                <span class="panel-sub" id="liveUpdatesCount">0 פריטים</span>
+              </div>
+              <div id="liveUpdatesList" class="timeline"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <h2>כיסוי שבועי</h2>
+                <span class="panel-sub">א'–ה'</span>
+              </div>
+              <div id="weeklyCoverageChart" class="coverage-chart" aria-label="כיסוי שבועי א עד ה"></div>
+              <div class="cov-caption" id="coverageCaption">מספר סייעות זמינות בכל יום עבודה</div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- VIEW 2: קריאות חיות -->
+      <section id="viewLive" style="display:none;">
+        <div class="page-intro">
+          <div>
+            <h1>קריאות חיות</h1>
+            <p>קריאות היעדרות פתוחות ובטיפול פעיל בלבד</p>
+          </div>
+          <button type="button" class="btn-ghost" onclick="refreshApp(true)">רענן נתונים</button>
+        </div>
+        <div id="liveCallsContainer" class="calls-list"></div>
+      </section>
+
+      <!-- VIEW 3: מאגר סייעות -->
+      <section id="viewRoster" style="display:none;">
+        <div class="page-intro">
+          <div>
+            <h1>מאגר סייעות</h1>
+            <p>צפייה ועדכון ימי זמינות שבועיים לכל סייעת במאגר</p>
+          </div>
+        </div>
+        <div class="roster-card">
+          <table class="roster-table">
+            <thead>
+              <tr>
+                <th>שם הסייעת</th>
+                <th>שכונה</th>
+                <th>ניסיון</th>
+                <th>הכשרות</th>
+                <th>שעות זמינות</th>
+                <th class="day-cell">א'</th>
+                <th class="day-cell">ב'</th>
+                <th class="day-cell">ג'</th>
+                <th class="day-cell">ד'</th>
+                <th class="day-cell">ה'</th>
+                <th class="day-cell">ו'</th>
+                <th>פעולה</th>
+              </tr>
+            </thead>
+            <tbody id="rosterBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 4: יומן שבועי -->
+      <section id="viewCalendar" style="display:none;">
+        <div class="page-intro">
+          <div>
+            <h1>יומן שבועי</h1>
+            <p>פריסת קריאות קיימות וזמינות סייעות בימי ראשון עד חמישי</p>
+          </div>
+        </div>
+        <div id="weeklyCalendarGrid" class="calendar-grid"></div>
+      </section>
+
+      <!-- VIEW 5: הגדרות -->
+      <section id="viewSettings" style="display:none;">
+        <div class="page-intro">
+          <div>
+            <h1>הגדרות</h1>
+            <p>מצב הפעלת מודל השיחה והעדפות תצוגה למוקד</p>
+          </div>
+        </div>
+        <div class="settings-grid">
+          <div class="panel-card">
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">מצב הפעלה (AI)</div>
+                <div class="setting-desc">בחירה בין הדמיה חכמה מהירה לבין מודל AI אמיתי עבור פנייה וטיפול בתגובות</div>
+              </div>
+              <select id="llmModeSelect" class="mode-select" onchange="saveModePref()">
+                <option value="false" selected>הדמיה חכמה</option>
+                <option value="true">מודל AI אמיתי</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">פתיחת חלונות צ'אט אוטומטית (בקרוב)</div>
+                <div class="setting-desc">העדפת ממשק בלבד לשלב הבא (Phase 3) — נשמרת מקומית בדפדפן ואינה פותחת חלונות כרגע</div>
+              </div>
+              <label class="switch" aria-label="פתיחת חלונות צ'אט אוטומטית">
+                <input type="checkbox" id="autoOpenChatToggle" onchange="saveAutoOpenPref(this.checked)" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
 
 <!-- Modal: דיווח היעדרות -->
 <div id="reportModal" class="modal-backdrop" onclick="if(event.target===this) closeReportModal()">
@@ -838,33 +1891,181 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div id="toast" class="toast"></div>
 
 <script>
+const SUBSTITUTE_PORTAL_URL = '__SUBSTITUTE_PORTAL_PATH__';
 let GARDENS = __INITIAL_GARDENS_JSON__;
 let SUBSTITUTES = __INITIAL_SUBSTITUTES_JSON__;
+let CURRENT_STATE = { gardens: GARDENS, substitutes: SUBSTITUTES, absences: [], outreach_threads: [], notifications: [] };
+let activeView = 'dashboard';
+let searchQuery = '';
+let lastStateSignature = '';
+let toastTimer = null;
 
 const DAYS_ORDER = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'];
+const WEEKDAYS_SUN_THU = [
+  { full: 'ראשון', short: "א'" },
+  { full: 'שני', short: "ב'" },
+  { full: 'שלישי', short: "ג'" },
+  { full: 'רביעי', short: "ד'" },
+  { full: 'חמישי', short: "ה'" }
+];
 const JS_DAY_TO_HEBREW = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 
+const AVATAR_PALETTES = [
+  { bg: '#E6F7F4', fg: '#0F7F6C' },
+  { bg: '#EAF6FD', fg: '#1678A8' },
+  { bg: '#F3EEFC', fg: '#6B49C8' },
+  { bg: '#FFF1EC', fg: '#C8522E' },
+  { bg: '#FEF7E8', fg: '#A36A0B' }
+];
+
+const CHAT_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+const SPARK_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>';
+
 function escapeHtml(str) {
-  return String(str || '')
+  return String(str == null ? '' : str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getInitials(fullName) {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return parts[0][0] + parts[1][0];
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return 'ס';
+}
+
+function getAvatarPalette(name) {
+  const str = String(name || '');
+  let sum = 0;
+  for (let i = 0; i < str.length; i++) sum += str.charCodeAt(i);
+  return AVATAR_PALETTES[sum % AVATAR_PALETTES.length];
+}
+
+function formatRealTimestamp(iso) {
+  if (!iso) return '';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return String(iso);
+  return m[3] + '/' + m[2] + ' · ' + m[4] + ':' + m[5];
 }
 
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.style.display = 'block';
-  setTimeout(() => { t.style.display = 'none'; }, 4200);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4200);
 }
 
-function switchTab(tabName) {
-  const isCalls = tabName === 'calls';
-  document.getElementById('viewCalls').style.display = isCalls ? 'block' : 'none';
-  document.getElementById('viewRoster').style.display = isCalls ? 'none' : 'block';
-  document.getElementById('tabCallsBtn').classList.toggle('active', isCalls);
-  document.getElementById('tabRosterBtn').classList.toggle('active', !isCalls);
+function loadPrefs() {
+  try {
+    const autoOpen = localStorage.getItem('shibutzit_auto_open_chat') === 'true';
+    const toggle = document.getElementById('autoOpenChatToggle');
+    if (toggle) toggle.checked = autoOpen;
+    const savedMode = localStorage.getItem('shibutzit_use_llm');
+    const modeSel = document.getElementById('llmModeSelect');
+    if (modeSel && (savedMode === 'true' || savedMode === 'false')) {
+      modeSel.value = savedMode;
+    }
+  } catch (_) {}
+}
+
+function saveAutoOpenPref(checked) {
+  try { localStorage.setItem('shibutzit_auto_open_chat', checked ? 'true' : 'false'); } catch (_) {}
+  showToast(checked ? 'העדפת פתיחה אוטומטית נשמרה (תופעל בשלב הבא)' : 'פתיחה אוטומטית כובתה');
+}
+
+function saveModePref() {
+  const modeSel = document.getElementById('llmModeSelect');
+  if (!modeSel) return;
+  try { localStorage.setItem('shibutzit_use_llm', modeSel.value); } catch (_) {}
+  showToast(modeSel.value === 'true' ? 'מצב הפעלה: מודל AI אמיתי' : 'מצב הפעלה: הדמיה חכמה');
+}
+
+function switchView(viewName) {
+  activeView = viewName;
+  const views = {
+    dashboard: 'viewDashboard',
+    live: 'viewLive',
+    roster: 'viewRoster',
+    calendar: 'viewCalendar',
+    settings: 'viewSettings'
+  };
+  Object.keys(views).forEach(k => {
+    const el = document.getElementById(views[k]);
+    if (el) el.style.display = (k === viewName) ? 'block' : 'none';
+  });
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-view') === viewName);
+  });
+}
+
+function onSearchInput(val) {
+  searchQuery = String(val || '').trim().toLowerCase();
+  const clearBtn = document.getElementById('searchClearBtn');
+  if (clearBtn) clearBtn.classList.toggle('visible', searchQuery.length > 0);
+  renderAllViews(CURRENT_STATE, { preserveRosterInputs: false });
+}
+
+function clearSearch() {
+  const input = document.getElementById('globalSearch');
+  if (input) input.value = '';
+  onSearchInput('');
+}
+
+function matchesAbsenceSearch(a, q) {
+  if (!q) return true;
+  const haystack = [
+    a.garden_name,
+    a.ticket_code,
+    a.absent_staff_member,
+    a.assigned_candidate_name,
+    a.day_of_week,
+    a.date,
+    a.notes,
+    (a.requirements || []).join(' '),
+    (a.ranked_candidates || []).map(c => [c.full_name, c.neighborhood, (c.certifications || []).join(' ')].join(' ')).join(' ')
+  ].join(' ').toLowerCase();
+  return haystack.includes(q);
+}
+
+function matchesSubstituteSearch(s, q) {
+  if (!q) return true;
+  const haystack = [
+    s.full_name,
+    s.neighborhood,
+    s.phone_number,
+    (s.certifications || []).join(' '),
+    (s.available_days || []).join(' ')
+  ].join(' ').toLowerCase();
+  return haystack.includes(q);
+}
+
+function toggleNotifPopover(evt) {
+  evt.stopPropagation();
+  const pop = document.getElementById('notifPopover');
+  if (pop) pop.classList.toggle('open');
+}
+
+document.addEventListener('click', (evt) => {
+  const pop = document.getElementById('notifPopover');
+  const bell = document.getElementById('notifBellBtn');
+  if (pop && pop.classList.contains('open')) {
+    if (!pop.contains(evt.target) && (!bell || !bell.contains(evt.target))) {
+      pop.classList.remove('open');
+    }
+  }
+});
+
+function setSyncStatus(ok) {
+  const badge = document.getElementById('liveSyncBadge');
+  const text = document.getElementById('liveSyncText');
+  const dot = document.getElementById('aiSidebarDot');
+  if (badge) badge.classList.toggle('offline', !ok);
+  if (text) text.textContent = ok ? 'מסונכרן חי' : 'מנסה להתחבר...';
+  if (dot) dot.classList.toggle('offline', !ok);
 }
 
 function getHebrewDayFromInput(dateStr) {
@@ -873,6 +2074,17 @@ function getHebrewDayFromInput(dateStr) {
   if (parts.length !== 3) return '';
   const dt = new Date(parts[0], parts[1] - 1, parts[2]);
   return JS_DAY_TO_HEBREW[dt.getDay()] || '';
+}
+
+function getAbsenceWeekday(absence) {
+  if (absence.day_of_week) return absence.day_of_week;
+  return getHebrewDayFromInput(absence.date);
+}
+
+function openSubstituteChat(name) {
+  const url = SUBSTITUTE_PORTAL_URL + '?name=' + encodeURIComponent(name || '');
+  const winName = 'shibutzit_wa_' + encodeURIComponent(name || 'sub').replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 32);
+  window.open(url, winName, 'width=390,height=780,resizable=yes,scrollbars=yes');
 }
 
 function updateDateAvailabilityPreview() {
@@ -886,10 +2098,10 @@ function updateDateAvailabilityPreview() {
   box.style.display = 'block';
   const availSubs = SUBSTITUTES.filter(s => (s.available_days || []).includes(dayHeb));
   if (availSubs.length === 0) {
-    box.innerHTML = '<b>יום ' + dayHeb + ':</b> אין סייעות שמוגדרות כזמינות ביום זה.';
+    box.innerHTML = '<b>יום ' + escapeHtml(dayHeb) + ':</b> אין סייעות שמוגדרות כזמינות ביום זה.';
   } else {
     const names = availSubs.map(s => escapeHtml(s.full_name) + ' (' + escapeHtml(s.neighborhood) + ')').join(', ');
-    box.innerHTML = '<b>יום ' + dayHeb + ' — ' + availSubs.length + ' סייעות זמינות:</b> ' + names +
+    box.innerHTML = '<b>יום ' + escapeHtml(dayHeb) + ' — ' + availSubs.length + ' סייעות זמינות:</b> ' + names +
       '<br/><small>מיד לאחר פתיחת הקריאה יבוצע דירוג אוטומטי והודעת אישור תישלח ל-3 המדורגות הגבוהות ביותר.</small>';
   }
 }
@@ -962,7 +2174,7 @@ async function submitReport() {
     closeReportModal();
     const sentCount = (data.outreach_threads || []).length;
     showToast('קריאה ' + data.absence.ticket_code + ' נפתחה! בוצע דירוג אוטומטי ונשלחו הודעות ל-' + sentCount + ' סייעות מובילות');
-    await refreshApp();
+    await refreshApp(true);
   } catch (err) {
     alert('שגיאה בפתיחת הקריאה: ' + err);
   } finally {
@@ -981,8 +2193,8 @@ async function approvePartialOffer(threadId) {
     alert(data.error);
     return;
   }
-  showToast('✅ השיבוץ אושר ונשלחה הודעת אישור לסייעת!');
-  await refreshApp();
+  showToast('השיבוץ אושר ונשלחה הודעת אישור לסייעת');
+  await refreshApp(true);
 }
 
 async function rejectPartialOffer(threadId) {
@@ -997,32 +2209,7 @@ async function rejectPartialOffer(threadId) {
     return;
   }
   showToast('ההצעה החלקית נדחתה — ההמתנה לשאר הסייעות נמשכת');
-  await refreshApp();
-}
-
-function renderRosterTable() {
-  const tbody = document.getElementById('rosterBody');
-  document.getElementById('tabRosterCount').textContent = SUBSTITUTES.length;
-  tbody.innerHTML = SUBSTITUTES.map(s => {
-    const certs = (s.certifications || []).join(', ') || 'ללא';
-    const days = s.available_days || [];
-    const dayChecks = DAYS_ORDER.map(dayName => {
-      const checked = days.includes(dayName) ? ' checked' : '';
-      return '<td class="day-cell"><input type="checkbox" name="subDay-' + s.substitute_id +
-        '" value="' + dayName + '"' + checked + ' /></td>';
-    }).join('');
-    return (
-      '<tr>' +
-        '<td><b>' + escapeHtml(s.full_name) + '</b><br/><small style="color:#64748b;">' + escapeHtml(s.phone_number) + '</small></td>' +
-        '<td>' + escapeHtml(s.neighborhood) + '</td>' +
-        '<td>' + s.experience_years + ' שנים</td>' +
-        '<td>' + escapeHtml(certs) + '</td>' +
-        '<td>' + escapeHtml(s.available_start || '07:30') + ' - ' + escapeHtml(s.available_end || '15:00') + '</td>' +
-        dayChecks +
-        '<td><button type="button" class="btn-save-row" onclick="saveSubDays(' + s.substitute_id + ')">שמור</button></td>' +
-      '</tr>'
-    );
-  }).join('');
+  await refreshApp(true);
 }
 
 async function saveSubDays(subId) {
@@ -1044,233 +2231,484 @@ async function saveSubDays(subId) {
     return;
   }
   showToast('ימי הזמינות של ' + data.substitute.full_name + ' עודכנו');
-  await refreshApp();
+  await refreshApp(true);
 }
 
 async function markAlertsRead() {
   await fetch('/api/notifications/read', { method: 'POST' });
-  await refreshApp();
+  await refreshApp(true);
 }
 
-function renderRankingSection(absence) {
-  const candidates = absence.ranked_candidates || [];
-  const excluded = absence.excluded_candidates || [];
-  const contactedSet = new Set(absence.contacted_candidates || []);
-
-  if (candidates.length === 0 && excluded.length === 0) {
-    return '';
+function renderNotifications(notifs) {
+  const unreadCount = notifs.filter(n => !n.is_read).length;
+  const badge = document.getElementById('notifBadge');
+  if (badge) {
+    badge.textContent = unreadCount;
+    badge.classList.toggle('visible', unreadCount > 0);
   }
-
-  let html = '<div class="pipeline-section">' +
-    '<div class="sub-header">📊 דירוג אוטומטי — יום ' +
-    escapeHtml(absence.day_of_week || '') + ' (' + escapeHtml(absence.shift_hours) + ')</div>';
-
-  if (candidates.length === 0) {
-    html += '<div style="color:#b45309; font-size:13px;">לא נמצאו סייעות פנויות התואמות ליום ולשעות המשמרת.</div>';
-  } else {
-    html += '<table class="rank-table"><thead><tr>' +
-      '<th>דירוג</th><th>שם הסייעת</th><th>שכונה ומרחק</th><th>ניסיון</th><th>הכשרות</th><th>ציון התאמה</th>' +
-      '</tr></thead><tbody>';
-    candidates.forEach(c => {
-      const certs = (c.certifications || []).join(', ') || 'ללא';
-      const bd = c.breakdown || {};
-      const detail = 'ניסיון: +' + (bd.experience_score || 0) +
-        ' | מרחק: ' + (bd.distance_penalty || 0) +
-        ' | הכשרות: +' + (bd.certification_bonus || 0);
-      const sentBadge = contactedSet.has(c.full_name)
-        ? '<span class="sent-tag">נשלחה הודעה</span>'
-        : '';
-      html += '<tr>' +
-        '<td><span class="rank-badge">#' + c.rank + '</span></td>' +
-        '<td><b>' + escapeHtml(c.full_name) + '</b> ' + sentBadge + '<br/><small style="color:#64748b;">' + escapeHtml(c.phone_number) + '</small></td>' +
-        '<td>' + escapeHtml(c.neighborhood) + ' (' + c.distance_km + ' ק"מ)</td>' +
-        '<td>' + c.experience_years + ' שנים</td>' +
-        '<td>' + escapeHtml(certs) + '</td>' +
-        '<td><span class="score-pill">' + c.score + '</span><br/><small style="color:#64748b; font-size:11px;">' + escapeHtml(detail) + '</small></td>' +
-        '</tr>';
-    });
-    html += '</tbody></table>';
+  const listEl = document.getElementById('notifList');
+  if (!listEl) return;
+  if (notifs.length === 0) {
+    listEl.innerHTML = '<div class="notif-empty">אין התראות חדשות כרגע</div>';
+    return;
   }
-
-  if (excluded.length > 0) {
-    const excItems = excluded.map(e => '<b>' + escapeHtml(e.candidate_name) + '</b> (' + escapeHtml(e.reason) + ')').join(' &bull; ');
-    html += '<div class="excluded-note"><b>סוננו אוטומטית:</b> ' + excItems + '</div>';
-  }
-
-  html += '</div>';
-  return html;
+  listEl.innerHTML = notifs.slice(0, 8).map(n => {
+    const cls = n.is_read ? '' : ' unread';
+    const timeStr = formatRealTimestamp(n.created_at);
+    return (
+      '<div class="notif-item' + cls + '">' +
+        '<div class="notif-item-title">' +
+          '<span>' + escapeHtml(n.title) + '</span>' +
+          (timeStr ? '<span class="notif-item-time">' + escapeHtml(timeStr) + '</span>' : '') +
+        '</div>' +
+        '<div>' + escapeHtml(n.message) + '</div>' +
+      '</div>'
+    );
+  }).join('');
 }
 
-function renderOutreachSummarySection(absence, allThreads) {
-  const threads = allThreads.filter(t => t.absence_code === absence.ticket_code);
-  if (threads.length === 0) return '';
+function renderKpis(data) {
+  const absences = data.absences || [];
+  const threads = data.outreach_threads || [];
+  const subs = data.substitutes || [];
 
+  const openOnly = absences.filter(a => a.status === 'OPEN').length;
+  const inProgress = absences.filter(a => a.status === 'IN_PROGRESS').length;
+  const unresolved = openOnly + inProgress;
+  const activeChats = threads.filter(t => ['SENT', 'PENDING', 'QUESTION_ANSWERED', 'PARTIAL_OFFER', 'ESCALATED'].includes(t.status)).length;
+  const filled = absences.filter(a => a.status === 'FILLED').length;
+
+  document.getElementById('kpiOpen').textContent = unresolved;
+  document.getElementById('kpiOpenSub').textContent = openOnly + ' חדשות · ' + inProgress + ' בטיפול';
+  document.getElementById('kpiActiveChats').textContent = activeChats;
+  document.getElementById('kpiFilled').textContent = filled;
+  document.getElementById('kpiAvailableSubs').textContent = subs.length;
+
+  const avgDays = subs.length > 0
+    ? (subs.reduce((acc, s) => acc + (s.available_days || []).filter(d => WEEKDAYS_SUN_THU.some(w => w.full === d)).length, 0) / subs.length).toFixed(1)
+    : '0';
+  document.getElementById('kpiAvailableSubsSub').textContent = 'ממוצע ' + avgDays + " ימי א'–ה' לסייעת";
+
+  const liveNavBadge = document.getElementById('navLiveCount');
+  if (liveNavBadge) liveNavBadge.textContent = unresolved;
+  const rosterNavBadge = document.getElementById('navRosterCount');
+  if (rosterNavBadge) rosterNavBadge.textContent = subs.length;
+}
+
+function renderAbsenceCardHtml(a, allThreads) {
+  const threads = allThreads.filter(t => t.absence_code === a.ticket_code);
+  const threadByName = {};
+  threads.forEach(t => { threadByName[t.candidate_name] = t; });
+
+  const candidates = a.ranked_candidates || [];
+  const excluded = a.excluded_candidates || [];
+  const contactedSet = new Set(a.contacted_candidates || []);
+
+  const statusText = {
+    'OPEN': 'פתוחה',
+    'IN_PROGRESS': 'בטיפול פעיל',
+    'FILLED': 'שובצה בהצלחה'
+  };
   const waStatusLabels = {
     'SENT': 'ממתין לתשובה',
     'PENDING': 'בבירור',
     'QUESTION_ANSWERED': 'נענתה שאלה',
-    'PARTIAL_OFFER': 'זמינות חלקית — ממתין לרכזת 🟠',
-    'CONFIRMED_ASSIGNED': 'שובצה ✅',
+    'PARTIAL_OFFER': 'זמינות חלקית',
+    'CONFIRMED_ASSIGNED': 'שובצה',
     'DECLINED': 'סירבה',
     'CLOSED_FILLED': 'נסגר',
-    'ESCALATED': 'הועבר לרכזת 🟠'
+    'ESCALATED': 'הועבר לרכזת'
   };
 
-  const chipsHtml = threads.map(t => {
-    const label = waStatusLabels[t.status] || t.status;
-    const arrSuffix = t.arrival_time ? ' (' + escapeHtml(t.arrival_time) + ')' : '';
-    return (
-      '<span class="outreach-chip">' +
-        '<b>#' + t.rank + ' ' + escapeHtml(t.candidate_name) + '</b>' +
-        '<span class="wa-status wa-' + escapeHtml(t.status) + '">' + escapeHtml(label) + arrSuffix + '</span>' +
-      '</span>'
-    );
-  }).join('');
+  const reqPills = (a.requirements || []).map(r => '<span class="req-pill">' + escapeHtml(r) + '</span>').join('');
+  const dayLabel = getAbsenceWeekday(a);
+  const assignedHtml = a.assigned_candidate_name
+    ? '<div class="assigned-banner">' +
+        '<span>שובצה למשמרת: ' + escapeHtml(a.assigned_candidate_name) +
+        (a.arrival_time ? ' · הגעה ב-' + escapeHtml(a.arrival_time) : ' · הגעה בזמן') + '</span>' +
+      '</div>'
+    : '';
+  const noteHtml = a.notes
+    ? '<div class="call-note"><b>דגש למשמרת:</b> ' + escapeHtml(a.notes) + '</div>'
+    : '';
+
+  const contactedCount = contactedSet.size || threads.length;
+  let aiBannerText = '';
+  if (candidates.length > 0) {
+    const top = candidates[0];
+    aiBannerText = 'פנייה אוטומטית נשלחה ל-<b>' + contactedCount + '</b> מועמדות מדורגות. ' +
+      'התאמה מובילה: <b>' + escapeHtml(top.full_name) + '</b> עם ציון <b>' + escapeHtml(top.score) + '</b>' +
+      (top.distance_km != null ? ' (' + escapeHtml(top.distance_km) + ' ק״מ מהגן).' : '.');
+  } else if (excluded.length > 0) {
+    aiBannerText = 'לא נמצאו מועמדות זמינות התואמות ליום ולשעות המשמרת (' + excluded.length + ' סוננו אוטומטית).';
+  } else {
+    aiBannerText = 'הקריאה פתוחה וממתינה לדירוג מועמדות.';
+  }
+
+  let rankedHtml = '';
+  if (candidates.length > 0) {
+    rankedHtml = '<div class="rank-list">' + candidates.map(c => {
+      const pal = getAvatarPalette(c.full_name);
+      const bd = c.breakdown || {};
+      const expScore = bd.experience_score != null ? bd.experience_score : 0;
+      const distPenalty = bd.distance_penalty != null ? bd.distance_penalty : 0;
+      const certBonus = bd.certification_bonus != null ? bd.certification_bonus : 0;
+      const barWidth = Math.max(4, Math.min(100, Number(c.score) || 0));
+
+      const t = threadByName[c.full_name];
+      const stCode = t ? t.status : (contactedSet.has(c.full_name) ? 'SENT' : 'NONE');
+      const stLabel = t
+        ? (waStatusLabels[t.status] || t.status) + (t.arrival_time ? ' (' + t.arrival_time + ')' : '')
+        : (contactedSet.has(c.full_name) ? 'נשלחה הודעה' : 'דורגה');
+
+      const certsHtml = (c.certifications || []).map(cert => '<span class="mini-pill cert">' + escapeHtml(cert) + '</span>').join('');
+      const expHtml = c.experience_years != null ? '<span class="mini-pill exp">' + escapeHtml(c.experience_years) + ' שנות ניסיון</span>' : '';
+      const distHtml = c.distance_km != null ? '<span class="mini-pill">' + escapeHtml(c.distance_km) + ' ק״מ</span>' : '';
+
+      return (
+        '<div class="rank-row">' +
+          '<div class="cand-identity">' +
+            '<span class="cand-avatar" style="background:' + pal.bg + '; color:' + pal.fg + ';">' +
+              escapeHtml(getInitials(c.full_name)) +
+              '<span class="cand-rank-dot">' + escapeHtml(c.rank) + '</span>' +
+            '</span>' +
+            '<div class="cand-info">' +
+              '<div class="cand-name">' + escapeHtml(c.full_name) + '</div>' +
+              '<div class="cand-phone">' + escapeHtml(c.phone_number || '') + (c.neighborhood ? ' · ' + escapeHtml(c.neighborhood) : '') + '</div>' +
+              '<div class="cand-tags">' + expHtml + distHtml + certsHtml + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="score-box">' +
+            '<div class="score-top">' +
+              '<span>ציון התאמה</span>' +
+              '<span>' + escapeHtml(c.score) + '</span>' +
+            '</div>' +
+            '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + barWidth + '%;"></div></div>' +
+            '<div class="score-breakdown">ניסיון +' + escapeHtml(expScore) + ' | מרחק ' + escapeHtml(distPenalty) + ' | הכשרות +' + escapeHtml(certBonus) + '</div>' +
+          '</div>' +
+          '<span class="row-status-pill rs-' + escapeHtml(stCode) + '">' + escapeHtml(stLabel) + '</span>' +
+          '<button type="button" class="chat-launch-btn" title="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" aria-label="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" data-name="' + escapeHtml(c.full_name) + '" onclick="openSubstituteChat(this.dataset.name)">' +
+            CHAT_ICON_SVG +
+          '</button>' +
+        '</div>'
+      );
+    }).join('') + '</div>';
+  }
 
   let decisionsHtml = '';
-  if (absence.status !== 'FILLED') {
+  if (a.status !== 'FILLED') {
     const pendingDecisions = threads.filter(t => t.status === 'PARTIAL_OFFER' || t.status === 'ESCALATED');
     decisionsHtml = pendingDecisions.map(t => {
       const candMsgs = (t.messages || []).filter(m => m.sender === 'candidate');
       const lastText = candMsgs.length > 0 ? candMsgs[candMsgs.length - 1].text : '';
-      const arrText = t.arrival_time ? ' — שעת הגעה מוצעת: <b>' + escapeHtml(t.arrival_time) + '</b>' : '';
+      const arrText = t.arrival_time ? ' · שעת הגעה מוצעת: <b>' + escapeHtml(t.arrival_time) + '</b>' : '';
       return (
         '<div class="decision-card">' +
           '<div class="decision-info">' +
-            '<b>🟠 דורש החלטת רכזת — ' + escapeHtml(t.candidate_name) + '</b>' + arrText + '<br/>' +
+            '<b>דורש החלטת רכזת — ' + escapeHtml(t.candidate_name) + '</b>' + arrText + '<br/>' +
             '<span>הודעה אחרונה: "' + escapeHtml(lastText) + '"</span>' +
           '</div>' +
           '<div class="decision-actions">' +
-            '<button type="button" class="btn-approve-partial" onclick="approvePartialOffer(\'' + escapeHtml(t.thread_id) + '\')">✅ אשר שיבוץ חלקי</button>' +
-            '<button type="button" class="btn-reject-partial" onclick="rejectPartialOffer(\'' + escapeHtml(t.thread_id) + '\')">❌ דחה הצעה</button>' +
+            '<button type="button" class="btn-approve-partial" data-tid="' + escapeHtml(t.thread_id) + '" onclick="approvePartialOffer(this.dataset.tid)">אשר שיבוץ חלקי</button>' +
+            '<button type="button" class="btn-reject-partial" data-tid="' + escapeHtml(t.thread_id) + '" onclick="rejectPartialOffer(this.dataset.tid)">דחה הצעה</button>' +
           '</div>' +
         '</div>'
       );
     }).join('');
   }
 
+  const excludedHtml = excluded.length > 0
+    ? '<div class="excluded-note"><b>סוננו אוטומטית:</b> ' +
+      excluded.map(e => '<b>' + escapeHtml(e.candidate_name) + '</b> (' + escapeHtml(e.reason) + ')').join(' · ') +
+      '</div>'
+    : '';
+
   return (
-    '<div class="outreach-summary-row">' +
-      '<div class="outreach-chips">' + chipsHtml + '</div>' +
-      '<a href="/whatsapp" target="_blank" class="wa-portal-link" style="padding:6px 12px; font-size:12px;">📱 פתח מסך וואטסאפ סייעות ↗</a>' +
-    '</div>' +
-    decisionsHtml
+    '<article class="call-card">' +
+      '<div class="call-top">' +
+        '<div>' +
+          '<div class="call-title-row">' +
+            '<h3>' + escapeHtml(a.garden_name) + '</h3>' +
+            '<span class="ticket-pill">' + escapeHtml(a.ticket_code) + '</span>' +
+          '</div>' +
+          '<div class="call-chips">' +
+            '<span class="meta-pill">' + escapeHtml((dayLabel ? 'יום ' + dayLabel + ' · ' : '') + (a.date || '') + ' · ' + (a.shift_hours || '')) + '</span>' +
+            '<span class="meta-pill">נעדרת: ' + escapeHtml(a.absent_staff_member || 'סייעת קבועה') + '</span>' +
+            reqPills +
+          '</div>' +
+          noteHtml +
+        '</div>' +
+        '<span class="status-pill status-' + escapeHtml(a.status) + '">' + escapeHtml(statusText[a.status] || a.status) + '</span>' +
+      '</div>' +
+      assignedHtml +
+      '<div class="ai-hint-banner">' +
+        '<span class="ai-hint-icon" aria-hidden="true">' + SPARK_ICON_SVG + '</span>' +
+        '<span>' + aiBannerText + '</span>' +
+      '</div>' +
+      rankedHtml +
+      decisionsHtml +
+      excludedHtml +
+    '</article>'
   );
 }
 
-let lastStateSignature = '';
-
-async function refreshApp() {
-  const res = await fetch('/api/state');
-  const data = await res.json();
-  if (data.gardens && data.gardens.length > 0) {
-    GARDENS = data.gardens;
-  }
-  if (data.substitutes && data.substitutes.length > 0) {
-    SUBSTITUTES = data.substitutes;
-  }
-
-  renderRosterTable();
-
-  const absences = data.absences || [];
-  const allThreads = data.outreach_threads || [];
-  document.getElementById('tabCallsCount').textContent = absences.length;
-
-  const openCount = absences.filter(a => a.status === 'OPEN').length;
-  const progCount = absences.filter(a => a.status === 'IN_PROGRESS').length;
-  const fillCount = absences.filter(a => a.status === 'FILLED').length;
-
-  document.getElementById('kpiOpen').textContent = openCount;
-  document.getElementById('kpiInProgress').textContent = progCount;
-  document.getElementById('kpiFilled').textContent = fillCount;
-
-  const notifs = data.notifications || [];
-  const banner = document.getElementById('alertsBanner');
-  const listEl = document.getElementById('alertsList');
-  if (notifs.length > 0) {
-    banner.style.display = 'block';
-    listEl.innerHTML = notifs.slice(0, 5).map(n =>
-      '<div>' + (n.is_read ? '' : '<b>[התראה חדשה]</b> ') + '<b>' + escapeHtml(n.title) + '</b> — ' + escapeHtml(n.message) + '</div>'
-    ).join('');
-  } else {
-    banner.style.display = 'none';
-  }
-
-  const container = document.getElementById('callsContainer');
+function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptySub) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
   if (absences.length === 0) {
     container.innerHTML =
       '<div class="empty-state">' +
-      '<div style="font-size:34px; margin-bottom:8px;">📋</div>' +
-      '<div style="font-size:16px; font-weight:700; color:#334155;">אין קריאות היעדרות פתוחות כרגע</div>' +
-      '<div style="font-size:13.5px; margin-top:4px;">לחצי על כפתור <b>"+ דיווח היעדרות"</b> למעלה — המערכת תדרג אוטומטית ותשלח הודעה ל-3 המובילות</div>' +
+        '<div style="font-size:16px; font-weight:700; color:var(--text-soft);">' + escapeHtml(emptyTitle) + '</div>' +
+        '<div style="font-size:13.5px; margin-top:5px;">' + escapeHtml(emptySub) + '</div>' +
       '</div>';
     return;
   }
+  container.innerHTML = absences.map(a => renderAbsenceCardHtml(a, allThreads)).join('');
+}
 
-  const statusText = {
-    'OPEN': 'פתוחה',
-    'IN_PROGRESS': 'נשלחו הודעות ל-3 מובילות — ממתין לאישור',
-    'FILLED': 'שובצה מחליפה בהצלחה ✅'
-  };
+function renderLiveUpdates(data) {
+  const listEl = document.getElementById('liveUpdatesList');
+  const countEl = document.getElementById('liveUpdatesCount');
+  if (!listEl) return;
 
-  container.innerHTML = absences.map(a => {
-    const reqs = (a.requirements || []).join(', ') || 'ללא דרישות מיוחדות';
-    const noteLine = a.notes ? '<br/><b>דגש ליום זה:</b> ' + escapeHtml(a.notes) : '';
-    const assignedLine = a.assigned_candidate_name
-      ? '<div style="margin-top:8px; padding:8px 12px; background:#dcfce7; border-radius:8px; color:#15803d; font-weight:800;">' +
-        '✅ שובצה להחלפה: ' + escapeHtml(a.assigned_candidate_name) +
-        (a.arrival_time ? ' (שעת הגעה: ' + escapeHtml(a.arrival_time) + ')' : ' (הגעה בזמן)') +
-        '</div>'
-      : '';
+  const events = [];
+  (data.notifications || []).forEach(n => {
+    events.push({
+      ts: n.created_at || '',
+      dot: 'teal',
+      title: n.title || 'התראת שיבוץ',
+      desc: n.message || ''
+    });
+  });
 
+  (data.outreach_threads || []).forEach(t => {
+    const msgs = t.messages || [];
+    if (msgs.length === 0) return;
+    const last = msgs[msgs.length - 1];
+    const dotColor = t.status === 'CONFIRMED_ASSIGNED' ? 'teal'
+      : (t.status === 'ESCALATED' || t.status === 'PARTIAL_OFFER') ? 'coral'
+      : t.status === 'DECLINED' ? 'amber'
+      : last.sender === 'candidate' ? 'sky' : 'violet';
+    events.push({
+      ts: last.timestamp || t.updated_at || t.created_at || '',
+      dot: dotColor,
+      title: (last.sender === 'candidate' ? t.candidate_name : 'שיבוצית · ' + t.candidate_name) + ' (' + t.garden_name + ')',
+      desc: last.text || ''
+    });
+  });
+
+  events.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  const shown = events.slice(0, 8);
+  if (countEl) countEl.textContent = shown.length + ' פריטים';
+
+  if (shown.length === 0) {
+    listEl.innerHTML = '<div style="font-size:13px; color:var(--muted); text-align:center; padding:16px 6px;">אין עדכונים חיים עדיין</div>';
+    return;
+  }
+
+  listEl.innerHTML = shown.map(ev => {
+    const timeStr = formatRealTimestamp(ev.ts);
     return (
-      '<div class="call-card">' +
-        '<div class="call-top">' +
-          '<div>' +
-            '<div class="call-title">' +
-              '<h3>' + escapeHtml(a.garden_name) + '</h3>' +
-              '<span class="ticket-pill">' + escapeHtml(a.ticket_code) + '</span>' +
-            '</div>' +
-            '<div class="call-meta">' +
-              '<b>נעדרת:</b> ' + escapeHtml(a.absent_staff_member || 'סייעת קבועה') + ' &bull; ' +
-              '<b>תאריך:</b> ' + escapeHtml(a.date) + ' (' + escapeHtml(a.shift_hours) + ')<br/>' +
-              '<b>הכשרות נדרשות:</b> ' + escapeHtml(reqs) +
-              noteLine +
-            '</div>' +
-            assignedLine +
-          '</div>' +
-          '<div>' +
-            '<span class="status-pill status-' + escapeHtml(a.status) + '">' + escapeHtml(statusText[a.status] || a.status) + '</span>' +
-          '</div>' +
+      '<div class="timeline-item">' +
+        '<div class="timeline-rail">' +
+          '<span class="timeline-dot ' + ev.dot + '"></span>' +
+          '<span class="timeline-line"></span>' +
         '</div>' +
-        renderRankingSection(a) +
-        renderOutreachSummarySection(a, allThreads) +
+        '<div class="timeline-body">' +
+          '<div class="timeline-title">' + escapeHtml(ev.title) + '</div>' +
+          '<div class="timeline-desc">' + escapeHtml(ev.desc) + '</div>' +
+          (timeStr ? '<div class="timeline-time">' + escapeHtml(timeStr) + '</div>' : '') +
+        '</div>' +
       '</div>'
     );
   }).join('');
 }
 
-// Live sync with the standalone /whatsapp portal every 2 seconds
-setInterval(async () => {
+function renderWeeklyCoverageChart(subs) {
+  const chartEl = document.getElementById('weeklyCoverageChart');
+  const capEl = document.getElementById('coverageCaption');
+  if (!chartEl) return;
+
+  const total = subs.length;
+  const maxForScale = Math.max(total, 1);
+
+  chartEl.innerHTML = WEEKDAYS_SUN_THU.map(day => {
+    const count = subs.filter(s => (s.available_days || []).includes(day.full)).length;
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    const heightPct = total > 0 ? Math.max(6, Math.round((count / maxForScale) * 100)) : 4;
+    const colorCls = pct >= 80 ? '' : (pct >= 60 ? ' mid' : ' low');
+    return (
+      '<div class="cov-col" title="יום ' + escapeHtml(day.full) + ': ' + count + ' מתוך ' + total + ' סייעות זמינות (' + pct + '%)">' +
+        '<div class="cov-val">' + count + '</div>' +
+        '<div class="cov-track">' +
+          '<div class="cov-bar' + colorCls + '" style="height:' + heightPct + '%;"></div>' +
+        '</div>' +
+        '<div class="cov-day">' + escapeHtml(day.short) + '</div>' +
+        '<div class="cov-pct">' + pct + '%</div>' +
+      '</div>'
+    );
+  }).join('');
+
+  if (capEl) {
+    capEl.textContent = "סייעות זמינות בכל יום א'–ה' (מתוך " + total + ' במאגר)';
+  }
+}
+
+function renderRosterTable(subs) {
+  const tbody = document.getElementById('rosterBody');
+  if (!tbody) return;
+  const filtered = subs.filter(s => matchesSubstituteSearch(s, searchQuery));
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:var(--muted); padding:24px;">לא נמצאו סייעות התואמות לחיפוש</td></tr>';
+    return;
+  }
+  tbody.innerHTML = filtered.map(s => {
+    const certs = (s.certifications || []).join(', ') || 'ללא';
+    const days = s.available_days || [];
+    const dayChecks = DAYS_ORDER.map(dayName => {
+      const checked = days.includes(dayName) ? ' checked' : '';
+      return '<td class="day-cell"><input type="checkbox" name="subDay-' + s.substitute_id +
+        '" value="' + escapeHtml(dayName) + '"' + checked + ' /></td>';
+    }).join('');
+    return (
+      '<tr>' +
+        '<td><b>' + escapeHtml(s.full_name) + '</b><br/><small style="color:var(--muted);">' + escapeHtml(s.phone_number) + '</small></td>' +
+        '<td>' + escapeHtml(s.neighborhood) + '</td>' +
+        '<td>' + escapeHtml(s.experience_years) + ' שנים</td>' +
+        '<td>' + escapeHtml(certs) + '</td>' +
+        '<td>' + escapeHtml(s.available_start || '07:30') + ' - ' + escapeHtml(s.available_end || '15:00') + '</td>' +
+        dayChecks +
+        '<td><button type="button" class="btn-save-row" onclick="saveSubDays(' + s.substitute_id + ')">שמור</button></td>' +
+      '</tr>'
+    );
+  }).join('');
+}
+
+function renderWeeklyCalendar(data) {
+  const grid = document.getElementById('weeklyCalendarGrid');
+  if (!grid) return;
+  const subs = data.substitutes || [];
+  const absences = data.absences || [];
+
+  grid.innerHTML = WEEKDAYS_SUN_THU.map(day => {
+    const availSubs = subs.filter(s => (s.available_days || []).includes(day.full));
+    const dayAbsences = absences.filter(a => getAbsenceWeekday(a) === day.full);
+
+    const shiftsHtml = dayAbsences.length > 0
+      ? dayAbsences.map(a => {
+          const cls = a.status === 'FILLED' ? ' filled' : (a.status === 'IN_PROGRESS' ? ' prog' : '');
+          const statusLbl = a.status === 'FILLED'
+            ? ('שובצה: ' + (a.assigned_candidate_name || ''))
+            : (a.status === 'IN_PROGRESS' ? 'בטיפול פעיל' : 'פתוחה');
+          return (
+            '<div class="cal-shift-card' + cls + '">' +
+              '<b>' + escapeHtml(a.garden_name) + '</b> (' + escapeHtml(a.ticket_code) + ')<br/>' +
+              '<span>' + escapeHtml(a.date || '') + ' · ' + escapeHtml(a.shift_hours || '') + '</span><br/>' +
+              '<small>' + escapeHtml(statusLbl) + '</small>' +
+            '</div>'
+          );
+        }).join('')
+      : '<div style="font-size:12px; color:var(--muted);">אין קריאות משויכות ליום זה</div>';
+
+    const subsHtml = availSubs.map(s => '<span class="cal-sub-chip">' + escapeHtml(s.full_name) + '</span>').join('');
+
+    return (
+      '<div class="cal-col">' +
+        '<div class="cal-head">' +
+          '<h3>יום ' + escapeHtml(day.full) + '</h3>' +
+          '<span class="cal-avail-pill">' + availSubs.length + ' זמינות</span>' +
+        '</div>' +
+        '<div>' +
+          '<div class="cal-section-lbl">קריאות ומשמרות</div>' +
+          '<div style="display:flex; flex-direction:column; gap:7px;">' + shiftsHtml + '</div>' +
+        '</div>' +
+        '<div style="margin-top:auto; padding-top:8px; border-top:1px solid var(--hairline);">' +
+          '<div class="cal-section-lbl">זמינות במאגר</div>' +
+          '<div class="cal-sub-chips">' + (subsHtml || '<span style="font-size:11.5px; color:var(--muted);">אין</span>') + '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }).join('');
+}
+
+function renderAllViews(data, opts) {
+  const options = opts || {};
+  const absences = data.absences || [];
+  const allThreads = data.outreach_threads || [];
+  const notifs = data.notifications || [];
+  const subs = data.substitutes || [];
+
+  renderKpis(data);
+  renderNotifications(notifs);
+  renderLiveUpdates(data);
+  renderWeeklyCoverageChart(subs);
+  renderWeeklyCalendar(data);
+
+  const filteredDashboard = absences.filter(a => matchesAbsenceSearch(a, searchQuery));
+  renderAbsenceList(
+    'callsContainer',
+    filteredDashboard,
+    allThreads,
+    searchQuery ? 'לא נמצאו קריאות התואמות לחיפוש' : 'אין קריאות היעדרות פתוחות כרגע',
+    searchQuery ? 'נסי לנקות את החיפוש או להקליד שם גן, סייעת או קוד קריאה אחר' : 'לחצי על "+ דיווח היעדרות" למעלה — המערכת תדרג אוטומטית ותפנה ל-3 המובילות'
+  );
+
+  const liveOnly = absences.filter(a => (a.status === 'OPEN' || a.status === 'IN_PROGRESS') && matchesAbsenceSearch(a, searchQuery));
+  renderAbsenceList(
+    'liveCallsContainer',
+    liveOnly,
+    allThreads,
+    searchQuery ? 'אין קריאות חיות התואמות לחיפוש' : 'אין קריאות חיות כרגע',
+    'כל הקריאות סגורות או שעדיין לא נפתחו קריאות חדשות'
+  );
+
+  const rosterSection = document.getElementById('viewRoster');
   const active = document.activeElement;
-  if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+  const editingRoster = options.preserveRosterInputs && active && rosterSection && rosterSection.contains(active) && active.tagName === 'INPUT';
+  if (!editingRoster) {
+    renderRosterTable(subs);
+  }
+}
+
+function computeStateSignature(data) {
+  return JSON.stringify({
+    a: (data.absences || []).map(x => [x.ticket_code, x.status, x.assigned_candidate_name, x.arrival_time, (x.ranked_candidates || []).length]),
+    t: (data.outreach_threads || []).map(x => [x.thread_id, x.status, x.arrival_time, (x.messages || []).length]),
+    n: (data.notifications || []).map(x => [x.notification_id, x.is_read]),
+    s: (data.substitutes || []).map(x => [x.substitute_id, (x.available_days || []).join(',')])
+  });
+}
+
+async function refreshApp(forceRender) {
   try {
     const res = await fetch('/api/state');
-    if (!res.ok) return;
-    const data = await res.json();
-    const sig = JSON.stringify({
-      a: (data.absences || []).map(x => [x.ticket_code, x.status, x.assigned_candidate_name]),
-      t: (data.outreach_threads || []).map(x => [x.thread_id, x.status, x.arrival_time, (x.messages || []).length]),
-      n: (data.notifications || []).length
-    });
-    if (lastStateSignature && sig !== lastStateSignature) {
-      await refreshApp();
+    if (!res.ok) {
+      setSyncStatus(false);
+      return;
     }
-    lastStateSignature = sig;
-  } catch (_) {}
-}, 2000);
+    const data = await res.json();
+    setSyncStatus(true);
+    if (data.gardens && data.gardens.length > 0) GARDENS = data.gardens;
+    if (data.substitutes && data.substitutes.length > 0) SUBSTITUTES = data.substitutes;
+    CURRENT_STATE = data;
 
-refreshApp();
+    const sig = computeStateSignature(data);
+    if (forceRender || sig !== lastStateSignature) {
+      lastStateSignature = sig;
+      renderAllViews(data, { preserveRosterInputs: !forceRender });
+    }
+  } catch (_) {
+    setSyncStatus(false);
+  }
+}
+
+// Silent live polling that preserves active sidebar tab, search text, open modal, and open popover
+setInterval(() => {
+  refreshApp(false);
+}, 2500);
+
+loadPrefs();
+refreshApp(true);
 </script>
 </body>
 </html>
@@ -1279,11 +2717,12 @@ refreshApp();
 
 def _build_app_html() -> str:
     store = get_default_store()
-    gardens_json = json.dumps(_get_gardens_catalog(), ensure_ascii=False)
-    subs_json = json.dumps(store.list_substitutes(), ensure_ascii=False)
+    gardens_json = json.dumps(_get_gardens_catalog(), ensure_ascii=False).replace("</", "<\\/")
+    subs_json = json.dumps(store.list_substitutes(), ensure_ascii=False).replace("</", "<\\/")
     return (
         APP_HTML_TEMPLATE
         .replace("__GARDEN_OPTIONS__", _render_garden_options_html())
+        .replace("__SUBSTITUTE_PORTAL_PATH__", SUBSTITUTE_PORTAL_PATH)
         .replace("__INITIAL_GARDENS_JSON__", gardens_json)
         .replace("__INITIAL_SUBSTITUTES_JSON__", subs_json)
     )
@@ -1317,7 +2756,7 @@ class CoordinatorAppHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
-        elif path == "/whatsapp":
+        elif path == SUBSTITUTE_PORTAL_PATH:
             from source.whatsapp_portal import build_whatsapp_html
             wa_bytes = build_whatsapp_html().encode("utf-8")
             self.send_response(200)
@@ -1390,10 +2829,13 @@ def main() -> None:
     set_default_store(LiveDataStore(json_path="data/app_state.json", auto_load=True))
     port = 8501
     server = HTTPServer(("127.0.0.1", port), CoordinatorAppHandler)
-    url = f"http://127.0.0.1:{port}"
-    print(f"Coordinator App is running at: {url}")
+    host, bound_port = server.server_address[0], server.server_address[1]
+    coordinator_url = f"http://{host}:{bound_port}/"
+    substitute_url = f"http://{host}:{bound_port}{SUBSTITUTE_PORTAL_PATH}"
+    print(f"Coordinator URL: {coordinator_url}")
+    print(f"Standalone Substitute URL: {substitute_url}")
     print("Press Ctrl+C in the terminal to stop the app.")
-    threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    threading.Timer(0.6, lambda: webbrowser.open(coordinator_url)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
