@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from http.server import HTTPServer
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import source.app as coord_app
@@ -387,6 +388,113 @@ class TestCoordinatorAppPhase1(unittest.TestCase):
         notif_status, notif_res = self._post_json("/api/notifications/read", {})
         self.assertEqual(notif_status, 200)
         self.assertTrue(notif_res.get("ok"))
+
+
+class TestSubstitutePortalPhase2(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._prev_store = ds.get_default_store()
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cls.store = ds.LiveDataStore(
+            json_path=os.path.join(cls._tmpdir.name, "phase2_state.json"),
+            auto_load=False,
+        )
+        ds.set_default_store(cls.store)
+        cls.server = HTTPServer(("127.0.0.1", 0), coord_app.CoordinatorAppHandler)
+        cls.port = cls.server.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        ds.set_default_store(cls._prev_store)
+        cls._tmpdir.cleanup()
+
+    def _get_text(self, path):
+        with urlopen(f"{self.base_url}{path}", timeout=5) as resp:
+            return resp.status, resp.read().decode("utf-8")
+
+    def _post_json(self, path, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = Request(
+            f"{self.base_url}{path}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+
+    def test_whatsapp_portal_bare_and_locked_urls(self):
+        encoded_name = quote("חן כהן")
+        for route in (
+            "/whatsapp",
+            f"/whatsapp?name={encoded_name}",
+            f"/whatsapp?name={encoded_name}&thread_id=WA-0001&absence_id=ABS-0001",
+        ):
+            with self.subTest(route=route):
+                status, html = self._get_text(route)
+                self.assertEqual(status, 200)
+                self.assertIn('dir="rtl"', html)
+                self.assertIn("Gveret Levin", html)
+                self.assertIn("Assistant", html)
+                self.assertIn("שיבוצית", html)
+                self.assertIn('params.get("name")', html)
+                self.assertIn('params.get("thread_id")', html)
+                self.assertIn('params.get("absence_id")', html)
+                self.assertIn('document.title = "שיבוצית — " + name', html)
+                self.assertIn("אין פניות פעילות כרגע", html)
+                self.assertIn("שיבוצית מקלידה...", html)
+                self.assertIn("data-pick-name=", html)
+                self.assertNotIn("onclick=", html)
+                self.assertEqual(re.findall(r"__[A-Z_]+__", html), [])
+
+    def test_whatsapp_portal_api_reply_flow_end_to_end(self):
+        post_status, created = self._post_json(
+            "/api/absences",
+            {
+                "garden_name": "גן שקד",
+                "absent_staff_member": "דנה אברהם (סייעת קבועה)",
+                "shift_date": "2026-12-09",
+                "start_time": "08:00",
+                "end_time": "14:00",
+                "requirements": ["עזרה ראשונה"],
+                "notes": "בדיקת Phase 2",
+                "use_llm": False,
+            },
+        )
+        self.assertEqual(post_status, 200)
+        threads = created.get("outreach_threads") or []
+        self.assertGreater(len(threads), 0)
+        target_tid = threads[0]["thread_id"]
+        target_name = threads[0]["candidate_name"]
+
+        reply_status, reply_res = self._post_json(
+            "/api/whatsapp/reply",
+            {
+                "thread_id": target_tid,
+                "reply_text": "איפה יש חניה ליד הגן?",
+                "use_llm": False,
+            },
+        )
+        self.assertEqual(reply_status, 200)
+        self.assertEqual(reply_res.get("action"), "QUESTION_ANSWERED")
+        self.assertIn("bot_reply", reply_res)
+        self.assertIn("חניה", reply_res["bot_reply"])
+
+        state_status, raw_state = self._get_text("/api/state")
+        self.assertEqual(state_status, 200)
+        state = json.loads(raw_state)
+        updated_thread = next(t for t in state["outreach_threads"] if t["thread_id"] == target_tid)
+        self.assertEqual(updated_thread["candidate_name"], target_name)
+        self.assertGreaterEqual(len(updated_thread["messages"]), 3)
+        self.assertTrue(
+            any(m["sender"] == "candidate" and "חניה" in m["text"] for m in updated_thread["messages"])
+        )
 
 
 if __name__ == "__main__":
