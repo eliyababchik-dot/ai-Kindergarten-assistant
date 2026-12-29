@@ -354,8 +354,44 @@ class TestCoordinatorAppPhase1(unittest.TestCase):
         self.assertEqual(short_days, ["א'", "ב'", "ג'", "ד'", "ה'"])
 
         # Candidate chat launcher opens substitute portal with ?name= and phone-sized dimensions
-        self.assertIn("width=390,height=780", html)
-        self.assertIn("?name=", html)
+        self.assertIn("targetW = 390", html)
+        self.assertIn("targetH = 780", html)
+        self.assertIn("buildSubstituteChatUrl", html)
+        self.assertIn("'name=' + encodeURIComponent", html)
+
+    def test_phase3_auto_open_and_polish_elements(self):
+        status, html = self._get_text("/")
+        self.assertEqual(status, 200)
+
+        # Clean Hebrew settings copy without developer wording + popup test button
+        self.assertIn('id="autoOpenChatToggle"', html)
+        self.assertNotIn("Phase 3", html)
+        self.assertNotIn("(בקרוב)", html)
+        self.assertIn("בדוק פתיחת חלונות", html)
+        self.assertIn('id="testPopupsBtn"', html)
+        self.assertIn("shibutzit_slot_", html)
+        self.assertIn("shibutzit_chat_", html)
+        self.assertIn("thread_id=", html)
+        self.assertIn("absence_id=", html)
+        self.assertIn("availLeft", html)
+        self.assertIn("availTop", html)
+        self.assertIn("availWidth", html)
+        self.assertIn("availHeight", html)
+
+        # Popup-blocker fallback banner UI & handler
+        self.assertIn('id="popupFallbackBanner"', html)
+        self.assertIn("showPopupFallbackBanner", html)
+        self.assertIn("closePlaceholderWindows", html)
+
+        # BiDi fixes for score breakdown and roster hours + compact live updates cap
+        self.assertIn('dir="ltr"', html)
+        self.assertIn("formatSignedScore", html)
+        self.assertIn("formatHoursRangeLtr", html)
+        self.assertIn("bd-bonus", html)
+        self.assertIn("bd-penalty", html)
+        self.assertIn("LIVE_UPDATES_LIMIT = 4", html)
+        self.assertIn("toggleLiveUpdatesBtn", html)
+        self.assertEqual(re.findall(r"__[A-Z_]+__", html), [])
 
     def test_api_state_and_substitute_route_work(self):
         status, raw_state = self._get_text("/api/state")

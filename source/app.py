@@ -924,6 +924,33 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     color: var(--muted);
     margin-top: 5px;
     white-space: nowrap;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .bd-num {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+    font-weight: 700;
+    padding: 0 5px;
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .bd-bonus {
+    color: #0F7F6C;
+    background: #E6F7F4;
+  }
+  .bd-penalty {
+    color: #C24124;
+    background: #FFF1EC;
+  }
+  .ltr-hours {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+    font-variant-numeric: tabular-nums;
   }
 
   .row-status-pill {
@@ -1027,8 +1054,8 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   .timeline-item {
     display: flex;
-    gap: 12px;
-    padding-bottom: 14px;
+    gap: 10px;
+    padding-bottom: 10px;
     position: relative;
   }
   .timeline-item:last-child { padding-bottom: 0; }
@@ -1040,12 +1067,12 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     width: 14px;
   }
   .timeline-dot {
-    width: 11px;
-    height: 11px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
-    margin-top: 4px;
+    margin-top: 5px;
     flex-shrink: 0;
-    box-shadow: 0 0 0 4px rgba(20, 154, 131, 0.12);
+    box-shadow: 0 0 0 3px rgba(20, 154, 131, 0.12);
   }
   .timeline-dot.teal { background: var(--primary); box-shadow: 0 0 0 4px rgba(20, 154, 131, 0.14); }
   .timeline-dot.sky { background: var(--sky); box-shadow: 0 0 0 4px rgba(47, 174, 229, 0.14); }
@@ -1064,27 +1091,98 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     flex: 1;
   }
   .timeline-title {
-    font-size: 13px;
-    font-weight: 700;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--text);
     line-height: 1.35;
-  }
-  .timeline-desc {
-    font-size: 12px;
-    color: var(--text-soft);
-    margin-top: 2px;
-    line-height: 1.4;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .timeline-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
   }
   .timeline-time {
     font-size: 11px;
     color: var(--muted);
-    margin-top: 3px;
     font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    direction: ltr;
+    unicode-bidi: isolate;
   }
+  .timeline-toggle-btn {
+    margin-top: 10px;
+    width: 100%;
+    border: 1px solid var(--hairline);
+    background: #F7F9FB;
+    color: var(--text-soft);
+    border-radius: var(--radius-pill);
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .timeline-toggle-btn:hover {
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+  }
+  .setting-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline);
+  }
+  .popup-test-status {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .popup-test-status.ok { color: var(--primary-dark); }
+  .popup-test-status.blocked { color: #C24124; }
+  .popup-fallback-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #FFF5F0 0%, #FEF7E8 100%);
+    border: 1px solid rgba(244, 120, 82, 0.30);
+    border-right: 4px solid var(--cta);
+    box-shadow: var(--shadow-sm);
+    font-size: 13px;
+    color: #7D331B;
+  }
+  .popup-fallback-banner.visible { display: flex; }
+  .popup-fallback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+  }
+  .btn-open-chat-fallback {
+    background: var(--primary);
+    color: #FFFFFF;
+    border: none;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-open-chat-fallback:hover { background: var(--primary-dark); }
 
   /* ================= Weekly Coverage Bar Chart ================= */
   .coverage-chart {
@@ -1651,6 +1749,11 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     </header>
 
     <main>
+      <div id="popupFallbackBanner" class="popup-fallback-banner" role="alert">
+        <div id="popupFallbackText"><b>חלונות השיחה נחסמו על ידי הדפדפן.</b> ניתן לפתוח אותם ידנית בלחיצה כאן:</div>
+        <div class="popup-fallback-actions" id="popupFallbackActions"></div>
+      </div>
+
       <!-- VIEW 1: לוח בקרה -->
       <section id="viewDashboard">
         <div class="page-intro">
@@ -1811,13 +1914,17 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div class="panel-card">
             <div class="setting-row">
               <div>
-                <div class="setting-title">פתיחת חלונות צ'אט אוטומטית (בקרוב)</div>
-                <div class="setting-desc">העדפת ממשק בלבד לשלב הבא (Phase 3) — נשמרת מקומית בדפדפן ואינה פותחת חלונות כרגע</div>
+                <div class="setting-title">פתיחה אוטומטית של חלונות שיחה</div>
+                <div class="setting-desc">פתיחה אוטומטית של חלונות שיחה לסייעות לאחר דיווח היעדרות (עד 3 חלונות מדורגים במקביל)</div>
               </div>
-              <label class="switch" aria-label="פתיחת חלונות צ'אט אוטומטית">
-                <input type="checkbox" id="autoOpenChatToggle" onchange="saveAutoOpenPref(this.checked)" />
+              <label class="switch" aria-label="פתיחה אוטומטית של חלונות שיחה">
+                <input type="checkbox" id="autoOpenChatToggle" checked onchange="saveAutoOpenPref(this.checked)" />
                 <span class="switch-slider"></span>
               </label>
+            </div>
+            <div class="setting-actions">
+              <button type="button" class="btn-ghost" id="testPopupsBtn">בדוק פתיחת חלונות</button>
+              <span class="popup-test-status" id="popupTestStatus"></span>
             </div>
           </div>
         </div>
@@ -1899,6 +2006,10 @@ let activeView = 'dashboard';
 let searchQuery = '';
 let lastStateSignature = '';
 let toastTimer = null;
+let liveUpdatesExpanded = false;
+const LIVE_UPDATES_LIMIT = 4;
+const AUTO_OPEN_MAX_SLOTS = 3;
+const AUTO_OPEN_PREF_KEY = 'shibutzit_auto_open_chat';
 
 const DAYS_ORDER = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'];
 const WEEKDAYS_SUN_THU = [
@@ -1951,6 +2062,18 @@ function formatRealTimestamp(iso) {
   return m[3] + '/' + m[2] + ' · ' + m[4] + ':' + m[5];
 }
 
+function formatSignedScore(val, isPenalty) {
+  const num = Number(val);
+  if (Number.isNaN(num)) return escapeHtml(val);
+  const label = (num > 0 && !isPenalty) ? ('+' + num) : String(num);
+  const cls = (isPenalty || num < 0) ? 'bd-num bd-penalty' : 'bd-num bd-bonus';
+  return '<span dir="ltr" class="' + cls + '">' + escapeHtml(label) + '</span>';
+}
+
+function formatHoursRangeLtr(hoursStr) {
+  return '<span dir="ltr" class="ltr-hours">' + escapeHtml(String(hoursStr || '').replace(/\s*-\s*/g, '–')) + '</span>';
+}
+
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg;
@@ -1959,9 +2082,20 @@ function showToast(msg) {
   toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4200);
 }
 
+function isAutoOpenEnabled() {
+  const toggle = document.getElementById('autoOpenChatToggle');
+  if (toggle) return Boolean(toggle.checked);
+  try {
+    return localStorage.getItem(AUTO_OPEN_PREF_KEY) !== 'false';
+  } catch (_) {
+    return true;
+  }
+}
+
 function loadPrefs() {
   try {
-    const autoOpen = localStorage.getItem('shibutzit_auto_open_chat') === 'true';
+    const rawAuto = localStorage.getItem(AUTO_OPEN_PREF_KEY);
+    const autoOpen = rawAuto === null ? true : rawAuto !== 'false';
     const toggle = document.getElementById('autoOpenChatToggle');
     if (toggle) toggle.checked = autoOpen;
     const savedMode = localStorage.getItem('shibutzit_use_llm');
@@ -1973,8 +2107,8 @@ function loadPrefs() {
 }
 
 function saveAutoOpenPref(checked) {
-  try { localStorage.setItem('shibutzit_auto_open_chat', checked ? 'true' : 'false'); } catch (_) {}
-  showToast(checked ? 'העדפת פתיחה אוטומטית נשמרה (תופעל בשלב הבא)' : 'פתיחה אוטומטית כובתה');
+  try { localStorage.setItem(AUTO_OPEN_PREF_KEY, checked ? 'true' : 'false'); } catch (_) {}
+  showToast(checked ? 'פתיחה אוטומטית של חלונות שיחה הופעלה' : 'פתיחה אוטומטית של חלונות שיחה כובתה');
 }
 
 function saveModePref() {
@@ -2081,10 +2215,177 @@ function getAbsenceWeekday(absence) {
   return getHebrewDayFromInput(absence.date);
 }
 
-function openSubstituteChat(name) {
-  const url = SUBSTITUTE_PORTAL_URL + '?name=' + encodeURIComponent(name || '');
-  const winName = 'shibutzit_wa_' + encodeURIComponent(name || 'sub').replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 32);
-  window.open(url, winName, 'width=390,height=780,resizable=yes,scrollbars=yes');
+function buildSubstituteChatUrl(name, threadId, absenceId) {
+  const qp = ['name=' + encodeURIComponent(name || '')];
+  if (threadId) qp.push('thread_id=' + encodeURIComponent(threadId));
+  if (absenceId) qp.push('absence_id=' + encodeURIComponent(absenceId));
+  return SUBSTITUTE_PORTAL_URL + '?' + qp.join('&');
+}
+
+function getChatWindowKey(name, threadId, absenceId) {
+  const rawKey = threadId || ((absenceId ? absenceId + '_' : '') + (name || 'sub'));
+  let safe = '';
+  for (let i = 0; i < rawKey.length; i++) {
+    const ch = rawKey[i];
+    if (/[a-zA-Z0-9_-]/.test(ch)) {
+      safe += ch;
+    } else {
+      safe += '_' + ch.charCodeAt(0).toString(16);
+    }
+  }
+  return 'shibutzit_chat_' + (safe || 'sub').slice(0, 48);
+}
+
+function computeTiledWindowFeatures(slotIndex, totalSlots) {
+  const targetW = 390;
+  const targetH = 780;
+  const gap = 12;
+  const availLeft = (typeof screen.availLeft === 'number') ? screen.availLeft : 0;
+  const availTop = (typeof screen.availTop === 'number') ? screen.availTop : 0;
+  const availW = screen.availWidth || window.innerWidth || 1280;
+  const availH = screen.availHeight || window.innerHeight || 820;
+
+  const winW = Math.min(targetW, Math.max(320, availW - 20));
+  const winH = Math.min(targetH, Math.max(480, availH - 28));
+  const maxCols = Math.max(1, Math.floor((availW - gap) / (winW + gap)));
+  const count = Math.max(1, Math.min(totalSlots || 3, maxCols));
+  const col = slotIndex % maxCols;
+  const row = Math.floor(slotIndex / maxCols);
+
+  const rawLeft = availLeft + gap + col * (winW + gap);
+  const maxLeft = Math.max(availLeft, availLeft + availW - winW);
+  const left = Math.min(maxLeft, Math.max(availLeft, rawLeft));
+
+  const rawTop = availTop + gap + row * 36;
+  const maxTop = Math.max(availTop, availTop + availH - winH);
+  const top = Math.min(maxTop, Math.max(availTop, rawTop));
+
+  return 'width=' + Math.round(winW) + ',height=' + Math.round(winH) +
+    ',left=' + Math.round(left) + ',top=' + Math.round(top) +
+    ',resizable=yes,scrollbars=yes';
+}
+
+function writePlaceholderContent(win) {
+  if (!win || win.closed) return;
+  try {
+    win.document.open();
+    win.document.write(
+      '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="UTF-8"><title>שיבוצית — טוען שיחה...</title></head>' +
+      '<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:Assistant,system-ui,sans-serif;background:#F4FAF8;color:#149A83;font-weight:700;">' +
+      'פותח שיחה עם הסייעת...' +
+      '</body></html>'
+    );
+    win.document.close();
+  } catch (_) {}
+}
+
+function preOpenChatPlaceholders(slotCount) {
+  const slots = [];
+  for (let i = 0; i < slotCount; i++) {
+    const winName = 'shibutzit_slot_' + i;
+    let w = null;
+    try {
+      w = window.open('about:blank', winName, computeTiledWindowFeatures(i, slotCount));
+      if (w && !w.closed) {
+        writePlaceholderContent(w);
+      } else {
+        w = null;
+      }
+    } catch (_) {
+      w = null;
+    }
+    slots.push(w);
+  }
+  return slots;
+}
+
+function closePlaceholderWindows(slots) {
+  (slots || []).forEach(w => {
+    try {
+      if (w && !w.closed) w.close();
+    } catch (_) {}
+  });
+}
+
+function hidePopupFallbackBanner() {
+  const banner = document.getElementById('popupFallbackBanner');
+  if (banner) banner.classList.remove('visible');
+}
+
+function showPopupFallbackBanner(threads, absenceCode) {
+  const banner = document.getElementById('popupFallbackBanner');
+  const actionsEl = document.getElementById('popupFallbackActions');
+  const textEl = document.getElementById('popupFallbackText');
+  if (!banner || !actionsEl || !textEl) return;
+
+  textEl.innerHTML = '<b>חלונות השיחה נחסמו על ידי הדפדפן.</b> לחצי לפתיחה ידנית של הסייעות שנפנו אליהן:';
+  actionsEl.innerHTML = '';
+
+  threads.forEach((t, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-open-chat-fallback';
+    btn.setAttribute('data-name', t.candidate_name || '');
+    btn.setAttribute('data-tid', t.thread_id || '');
+    btn.setAttribute('data-aid', t.absence_code || absenceCode || '');
+    btn.setAttribute('data-slot', String(idx));
+    btn.textContent = 'פתח צ׳אט · ' + (t.candidate_name || ('סייעת ' + (idx + 1)));
+    btn.addEventListener('click', () => {
+      openSubstituteChat(
+        btn.getAttribute('data-name'),
+        btn.getAttribute('data-tid'),
+        btn.getAttribute('data-aid'),
+        Number(btn.getAttribute('data-slot') || 0)
+      );
+    });
+    actionsEl.appendChild(btn);
+  });
+
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'btn-ghost';
+  dismissBtn.textContent = 'סגור';
+  dismissBtn.addEventListener('click', hidePopupFallbackBanner);
+  actionsEl.appendChild(dismissBtn);
+
+  banner.classList.add('visible');
+}
+
+function testPopupPermission() {
+  const statusEl = document.getElementById('popupTestStatus');
+  let probe = null;
+  try {
+    probe = window.open('about:blank', 'shibutzit_popup_probe', computeTiledWindowFeatures(0, 1));
+  } catch (_) {
+    probe = null;
+  }
+  if (!probe || probe.closed) {
+    if (statusEl) {
+      statusEl.className = 'popup-test-status blocked';
+      statusEl.textContent = 'חלונות קופצים חסומים בדפדפן — יש לאשר פופאפים בשורת הכתובת';
+    }
+    showToast('חלונות קופצים חסומים בדפדפן');
+    return;
+  }
+  try { probe.close(); } catch (_) {}
+  if (statusEl) {
+    statusEl.className = 'popup-test-status ok';
+    statusEl.textContent = 'פתיחת חלונות קופצים מאושרת ומוכנה לפעולה';
+  }
+  showToast('פתיחת חלונות קופצים מאושרת!');
+}
+
+function openSubstituteChat(name, threadId, absenceId, slotIndex) {
+  const url = buildSubstituteChatUrl(name, threadId, absenceId);
+  const winName = getChatWindowKey(name, threadId, absenceId);
+  const features = computeTiledWindowFeatures(typeof slotIndex === 'number' ? slotIndex : 0, AUTO_OPEN_MAX_SLOTS);
+  const win = window.open(url, winName, features);
+  if (!win || win.closed) {
+    showPopupFallbackBanner([{ candidate_name: name, thread_id: threadId, absence_code: absenceId }], absenceId);
+    return false;
+  }
+  try { win.focus(); } catch (_) {}
+  return true;
 }
 
 function updateDateAvailabilityPreview() {
@@ -2149,6 +2450,9 @@ function isUseLlm() {
 async function submitReport() {
   const btn = document.getElementById('submitReportBtn');
   btn.disabled = true;
+  const shouldAutoOpen = isAutoOpenEnabled();
+  // Synchronously pre-open placeholder windows inside the click gesture to avoid popup blockers
+  const placeholders = shouldAutoOpen ? preOpenChatPlaceholders(AUTO_OPEN_MAX_SLOTS) : [];
   try {
     const reqs = Array.from(document.querySelectorAll('input[name="mReq"]:checked')).map(el => el.value);
     const res = await fetch('/api/absences', {
@@ -2166,16 +2470,61 @@ async function submitReport() {
       })
     });
     const data = await res.json();
-    if (data.error) {
-      alert(data.error);
+    if (!res.ok || data.error) {
+      closePlaceholderWindows(placeholders);
+      alert(data.error || ('שגיאה בפתיחת הקריאה (' + res.status + ')'));
       return;
     }
+
+    const newThreads = data.outreach_threads || [];
+    const absenceCode = (data.absence && data.absence.ticket_code) || '';
+    const blockedThreads = [];
+
+    if (shouldAutoOpen) {
+      // Close any unused pre-opened placeholders
+      for (let u = newThreads.length; u < placeholders.length; u++) {
+        try {
+          if (placeholders[u] && !placeholders[u].closed) placeholders[u].close();
+        } catch (_) {}
+      }
+
+      newThreads.forEach((t, idx) => {
+        const url = buildSubstituteChatUrl(t.candidate_name, t.thread_id, t.absence_code || absenceCode);
+        const winKey = getChatWindowKey(t.candidate_name, t.thread_id, t.absence_code || absenceCode);
+        if (idx < placeholders.length && placeholders[idx] && !placeholders[idx].closed) {
+          try {
+            placeholders[idx].name = winKey;
+            placeholders[idx].location.replace(url);
+            placeholders[idx].focus();
+          } catch (_) {
+            blockedThreads.push(t);
+          }
+        } else if (idx >= placeholders.length) {
+          const extraWin = window.open(url, winKey, computeTiledWindowFeatures(idx, newThreads.length));
+          if (!extraWin || extraWin.closed) {
+            blockedThreads.push(t);
+          } else {
+            try { extraWin.focus(); } catch (_) {}
+          }
+        } else {
+          blockedThreads.push(t);
+        }
+      });
+
+      if (blockedThreads.length > 0) {
+        showPopupFallbackBanner(blockedThreads, absenceCode);
+      } else {
+        hidePopupFallbackBanner();
+      }
+    }
+
     document.getElementById('mNotes').value = '';
     closeReportModal();
-    const sentCount = (data.outreach_threads || []).length;
-    showToast('קריאה ' + data.absence.ticket_code + ' נפתחה! בוצע דירוג אוטומטי ונשלחו הודעות ל-' + sentCount + ' סייעות מובילות');
+    const sentCount = newThreads.length;
+    showToast('קריאה ' + absenceCode + ' נפתחה! בוצע דירוג אוטומטי ונשלחו הודעות ל-' + sentCount + ' סייעות מובילות');
     await refreshApp(true);
   } catch (err) {
+    closePlaceholderWindows(placeholders);
     alert('שגיאה בפתיחת הקריאה: ' + err);
   } finally {
     btn.disabled = false;
@@ -2347,7 +2696,7 @@ function renderAbsenceCardHtml(a, allThreads) {
 
   let rankedHtml = '';
   if (candidates.length > 0) {
-    rankedHtml = '<div class="rank-list">' + candidates.map(c => {
+    rankedHtml = '<div class="rank-list">' + candidates.map((c, idx) => {
       const pal = getAvatarPalette(c.full_name);
       const bd = c.breakdown || {};
       const expScore = bd.experience_score != null ? bd.experience_score : 0;
@@ -2364,6 +2713,8 @@ function renderAbsenceCardHtml(a, allThreads) {
       const certsHtml = (c.certifications || []).map(cert => '<span class="mini-pill cert">' + escapeHtml(cert) + '</span>').join('');
       const expHtml = c.experience_years != null ? '<span class="mini-pill exp">' + escapeHtml(c.experience_years) + ' שנות ניסיון</span>' : '';
       const distHtml = c.distance_km != null ? '<span class="mini-pill">' + escapeHtml(c.distance_km) + ' ק״מ</span>' : '';
+      const tidAttr = t ? escapeHtml(t.thread_id || '') : '';
+      const aidAttr = escapeHtml((t && t.absence_code) || a.ticket_code || '');
 
       return (
         '<div class="rank-row">' +
@@ -2384,10 +2735,14 @@ function renderAbsenceCardHtml(a, allThreads) {
               '<span>' + escapeHtml(c.score) + '</span>' +
             '</div>' +
             '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + barWidth + '%;"></div></div>' +
-            '<div class="score-breakdown">ניסיון +' + escapeHtml(expScore) + ' | מרחק ' + escapeHtml(distPenalty) + ' | הכשרות +' + escapeHtml(certBonus) + '</div>' +
+            '<div class="score-breakdown">' +
+              '<span>ניסיון ' + formatSignedScore(expScore, false) + '</span>' +
+              '<span>מרחק ' + formatSignedScore(distPenalty, true) + '</span>' +
+              '<span>הכשרות ' + formatSignedScore(certBonus, false) + '</span>' +
+            '</div>' +
           '</div>' +
           '<span class="row-status-pill rs-' + escapeHtml(stCode) + '">' + escapeHtml(stLabel) + '</span>' +
-          '<button type="button" class="chat-launch-btn" title="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" aria-label="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" data-name="' + escapeHtml(c.full_name) + '" onclick="openSubstituteChat(this.dataset.name)">' +
+          '<button type="button" class="chat-launch-btn" title="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" aria-label="פתיחת צ׳אט עם ' + escapeHtml(c.full_name) + '" data-name="' + escapeHtml(c.full_name) + '" data-tid="' + tidAttr + '" data-aid="' + aidAttr + '" data-slot="' + idx + '">' +
             CHAT_ICON_SVG +
           '</button>' +
         '</div>'
@@ -2409,8 +2764,8 @@ function renderAbsenceCardHtml(a, allThreads) {
             '<span>הודעה אחרונה: "' + escapeHtml(lastText) + '"</span>' +
           '</div>' +
           '<div class="decision-actions">' +
-            '<button type="button" class="btn-approve-partial" data-tid="' + escapeHtml(t.thread_id) + '" onclick="approvePartialOffer(this.dataset.tid)">אשר שיבוץ חלקי</button>' +
-            '<button type="button" class="btn-reject-partial" data-tid="' + escapeHtml(t.thread_id) + '" onclick="rejectPartialOffer(this.dataset.tid)">דחה הצעה</button>' +
+            '<button type="button" class="btn-approve-partial" data-tid="' + escapeHtml(t.thread_id) + '">אשר שיבוץ חלקי</button>' +
+            '<button type="button" class="btn-reject-partial" data-tid="' + escapeHtml(t.thread_id) + '">דחה הצעה</button>' +
           '</div>' +
         '</div>'
       );
@@ -2432,7 +2787,7 @@ function renderAbsenceCardHtml(a, allThreads) {
             '<span class="ticket-pill">' + escapeHtml(a.ticket_code) + '</span>' +
           '</div>' +
           '<div class="call-chips">' +
-            '<span class="meta-pill">' + escapeHtml((dayLabel ? 'יום ' + dayLabel + ' · ' : '') + (a.date || '') + ' · ' + (a.shift_hours || '')) + '</span>' +
+            '<span class="meta-pill">' + escapeHtml((dayLabel ? 'יום ' + dayLabel + ' · ' : '') + (a.date || '')) + (a.shift_hours ? ' · ' + formatHoursRangeLtr(a.shift_hours) : '') + '</span>' +
             '<span class="meta-pill">נעדרת: ' + escapeHtml(a.absent_staff_member || 'סייעת קבועה') + '</span>' +
             reqPills +
           '</div>' +
@@ -2464,6 +2819,22 @@ function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptyS
     return;
   }
   container.innerHTML = absences.map(a => renderAbsenceCardHtml(a, allThreads)).join('');
+  container.querySelectorAll('.chat-launch-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      openSubstituteChat(
+        btn.getAttribute('data-name') || '',
+        btn.getAttribute('data-tid') || '',
+        btn.getAttribute('data-aid') || '',
+        Number(btn.getAttribute('data-slot') || 0)
+      );
+    });
+  });
+  container.querySelectorAll('.btn-approve-partial').forEach(btn => {
+    btn.addEventListener('click', () => approvePartialOffer(btn.getAttribute('data-tid') || ''));
+  });
+  container.querySelectorAll('.btn-reject-partial').forEach(btn => {
+    btn.addEventListener('click', () => rejectPartialOffer(btn.getAttribute('data-tid') || ''));
+  });
 }
 
 function renderLiveUpdates(data) {
@@ -2476,8 +2847,7 @@ function renderLiveUpdates(data) {
     events.push({
       ts: n.created_at || '',
       dot: 'teal',
-      title: n.title || 'התראת שיבוץ',
-      desc: n.message || ''
+      title: 'שיבוץ נסגר · ' + (n.garden_name || '') + (n.candidate_name ? ' · ' + n.candidate_name : '')
     });
   });
 
@@ -2485,28 +2855,39 @@ function renderLiveUpdates(data) {
     const msgs = t.messages || [];
     if (msgs.length === 0) return;
     const last = msgs[msgs.length - 1];
-    const dotColor = t.status === 'CONFIRMED_ASSIGNED' ? 'teal'
-      : (t.status === 'ESCALATED' || t.status === 'PARTIAL_OFFER') ? 'coral'
-      : t.status === 'DECLINED' ? 'amber'
-      : last.sender === 'candidate' ? 'sky' : 'violet';
+    let label = 'פנייה נשלחה';
+    let dotColor = 'violet';
+    if (t.status === 'CONFIRMED_ASSIGNED') {
+      label = 'אישרה שיבוץ';
+      dotColor = 'teal';
+    } else if (t.status === 'ESCALATED' || t.status === 'PARTIAL_OFFER') {
+      label = t.status === 'PARTIAL_OFFER' ? 'הצעה חלקית' : 'הועבר לרכזת';
+      dotColor = 'coral';
+    } else if (t.status === 'DECLINED') {
+      label = 'סירבה';
+      dotColor = 'amber';
+    } else if (last.sender === 'candidate') {
+      label = 'תשובה התקבלה';
+      dotColor = 'sky';
+    }
     events.push({
       ts: last.timestamp || t.updated_at || t.created_at || '',
       dot: dotColor,
-      title: (last.sender === 'candidate' ? t.candidate_name : 'שיבוצית · ' + t.candidate_name) + ' (' + t.garden_name + ')',
-      desc: last.text || ''
+      title: label + ' · ' + (t.garden_name || '') + ' · ' + (t.candidate_name || '')
     });
   });
 
   events.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
-  const shown = events.slice(0, 8);
-  if (countEl) countEl.textContent = shown.length + ' פריטים';
+  const totalCount = events.length;
+  const shown = liveUpdatesExpanded ? events.slice(0, 12) : events.slice(0, LIVE_UPDATES_LIMIT);
+  if (countEl) countEl.textContent = shown.length + (totalCount > shown.length ? ' מתוך ' + totalCount : '') + ' פריטים';
 
   if (shown.length === 0) {
-    listEl.innerHTML = '<div style="font-size:13px; color:var(--muted); text-align:center; padding:16px 6px;">אין עדכונים חיים עדיין</div>';
+    listEl.innerHTML = '<div style="font-size:13px; color:var(--muted); text-align:center; padding:12px 6px;">אין עדכונים חיים עדיין</div>';
     return;
   }
 
-  listEl.innerHTML = shown.map(ev => {
+  let html = shown.map(ev => {
     const timeStr = formatRealTimestamp(ev.ts);
     return (
       '<div class="timeline-item">' +
@@ -2515,13 +2896,30 @@ function renderLiveUpdates(data) {
           '<span class="timeline-line"></span>' +
         '</div>' +
         '<div class="timeline-body">' +
-          '<div class="timeline-title">' + escapeHtml(ev.title) + '</div>' +
-          '<div class="timeline-desc">' + escapeHtml(ev.desc) + '</div>' +
-          (timeStr ? '<div class="timeline-time">' + escapeHtml(timeStr) + '</div>' : '') +
+          '<div class="timeline-row">' +
+            '<div class="timeline-title" title="' + escapeHtml(ev.title) + '">' + escapeHtml(ev.title) + '</div>' +
+            (timeStr ? '<span class="timeline-time">' + escapeHtml(timeStr) + '</span>' : '') +
+          '</div>' +
         '</div>' +
       '</div>'
     );
   }).join('');
+
+  if (totalCount > LIVE_UPDATES_LIMIT) {
+    const remaining = Math.min(totalCount, 12) - LIVE_UPDATES_LIMIT;
+    html += '<button type="button" class="timeline-toggle-btn" id="toggleLiveUpdatesBtn">' +
+      (liveUpdatesExpanded ? 'צמצם עדכונים' : 'הצג עוד (' + remaining + ')') +
+      '</button>';
+  }
+
+  listEl.innerHTML = html;
+  const toggleBtn = document.getElementById('toggleLiveUpdatesBtn');
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      liveUpdatesExpanded = !liveUpdatesExpanded;
+      renderLiveUpdates(CURRENT_STATE);
+    });
+  }
 }
 
 function renderWeeklyCoverageChart(subs) {
@@ -2576,7 +2974,7 @@ function renderRosterTable(subs) {
         '<td>' + escapeHtml(s.neighborhood) + '</td>' +
         '<td>' + escapeHtml(s.experience_years) + ' שנים</td>' +
         '<td>' + escapeHtml(certs) + '</td>' +
-        '<td>' + escapeHtml(s.available_start || '07:30') + ' - ' + escapeHtml(s.available_end || '15:00') + '</td>' +
+        '<td>' + formatHoursRangeLtr((s.available_start || '07:30') + '-' + (s.available_end || '15:00')) + '</td>' +
         dayChecks +
         '<td><button type="button" class="btn-save-row" onclick="saveSubDays(' + s.substitute_id + ')">שמור</button></td>' +
       '</tr>'
@@ -2603,7 +3001,7 @@ function renderWeeklyCalendar(data) {
           return (
             '<div class="cal-shift-card' + cls + '">' +
               '<b>' + escapeHtml(a.garden_name) + '</b> (' + escapeHtml(a.ticket_code) + ')<br/>' +
-              '<span>' + escapeHtml(a.date || '') + ' · ' + escapeHtml(a.shift_hours || '') + '</span><br/>' +
+              '<span>' + escapeHtml(a.date || '') + (a.shift_hours ? ' · ' + formatHoursRangeLtr(a.shift_hours) : '') + '</span><br/>' +
               '<small>' + escapeHtml(statusLbl) + '</small>' +
             '</div>'
           );
@@ -2706,6 +3104,11 @@ async function refreshApp(forceRender) {
 setInterval(() => {
   refreshApp(false);
 }, 2500);
+
+const testPopupsBtn = document.getElementById('testPopupsBtn');
+if (testPopupsBtn) {
+  testPopupsBtn.addEventListener('click', testPopupPermission);
+}
 
 loadPrefs();
 refreshApp(true);
