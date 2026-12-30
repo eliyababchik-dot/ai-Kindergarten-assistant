@@ -1995,6 +1995,245 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     .calendar-grid { grid-template-columns: 1fr; }
     .sync-badge { display: none; }
   }
+
+/* ===== Weekly Template (תבנית שבועית) ===== */
+.wt-garden-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.wt-garden-tab {
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text-soft);
+  padding: 9px 18px;
+  border-radius: var(--radius-pill);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.16s ease;
+}
+.wt-garden-tab:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+.wt-garden-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #FFFFFF;
+}
+.wt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+.wt-week-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wt-nav-btn {
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.wt-nav-btn:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+.wt-nav-btn.wt-current-btn {
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  border-color: rgba(20, 154, 131, 0.25);
+}
+.wt-week-range {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.wt-garden-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 13px;
+  color: var(--text-soft);
+  margin-bottom: 12px;
+  padding: 0 4px;
+}
+.wt-garden-meta strong {
+  color: var(--text);
+}
+.wt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--text-soft);
+  margin-bottom: 14px;
+  padding: 0 4px;
+}
+.wt-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wt-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  display: inline-block;
+}
+.wt-legend-swatch.regular { background: #E6F7F4; border: 1.5px solid #149A83; }
+.wt-legend-swatch.sub { background: #FEE2E2; border: 1.5px solid #DC2626; }
+.wt-legend-swatch.pending { background: #FEF2F2; border: 1.5px dashed #DC2626; }
+.wt-legend-swatch.friday { background: #F1F5F9; border: 1.5px solid #94A3B8; }
+.wt-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1200px) {
+  .wt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .wt-grid { grid-template-columns: 1fr; }
+}
+.wt-day-col {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 170px;
+}
+.wt-day-col.is-today {
+  border-color: var(--sky);
+  box-shadow: 0 0 0 2px rgba(47, 174, 229, 0.16), var(--shadow-sm);
+}
+.wt-day-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+.wt-day-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.wt-day-date {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.wt-today-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--sky-soft);
+  color: var(--sky);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  margin-inline-start: 4px;
+}
+.wt-cell {
+  border-radius: 12px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.wt-cell-regular {
+  background: #E6F7F4;
+  border: 1.5px solid #8AD8C9;
+  color: #0F5C4E;
+}
+.wt-cell-sub {
+  background: #FEE2E2;
+  border: 1.5px solid #EF4444;
+  color: #7F1D1D;
+}
+.wt-cell-pending {
+  background: #FEF2F2;
+  border: 1.5px dashed #DC2626;
+  color: #991B1B;
+}
+.wt-cell-friday {
+  background: #F1F5F9;
+  border: 1.5px solid #CBD5E1;
+  color: #475569;
+}
+.wt-cell-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+.wt-cell-regular .wt-cell-badge { background: rgba(20, 154, 131, 0.16); color: #0B5C4E; }
+.wt-cell-sub .wt-cell-badge { background: rgba(220, 38, 38, 0.15); color: #991B1B; }
+.wt-cell-pending .wt-cell-badge { background: rgba(220, 38, 38, 0.12); color: #991B1B; }
+.wt-cell-friday .wt-cell-badge { background: rgba(100, 116, 139, 0.16); color: #334155; }
+.wt-staff-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+.wt-cell-detail {
+  font-size: 12px;
+  opacity: 0.94;
+}
+.wt-hours {
+  font-weight: 700;
+  font-size: 12.5px;
+  display: inline-block;
+}
+.wt-teacher-alert {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid #F87171;
+  color: #7F1D1D;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.wt-empty {
+  background: var(--surface);
+  border: 1px dashed var(--hairline);
+  border-radius: var(--radius-card);
+  padding: 28px;
+  text-align: center;
+  color: var(--muted);
+}
 </style>
 </head>
 <body>
@@ -2043,6 +2282,12 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
         <span class="nav-item-main">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           <span>יומן שבועי</span>
+        </span>
+      </button>
+      <button type="button" class="nav-item" data-view="weekly-template">
+        <span class="nav-item-main">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="22"/><line x1="15" y1="10" x2="15" y2="22"/></svg>
+          <span>תבנית שבועית</span>
         </span>
       </button>
       <button type="button" class="nav-item" data-view="settings">
@@ -2247,6 +2492,33 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div id="weeklyCalendarGrid" class="calendar-grid"></div>
       </section>
 
+      <!-- VIEW 4B: תבנית שבועית -->
+      <section id="viewWeeklyTemplate" style="display:none;">
+        <div class="page-intro">
+          <div>
+            <h1>תבנית שבועית</h1>
+            <p>לוח שיבוץ שבועי לפי גן לימים ראשון עד שישי — צוות קבוע מול סייעות מחליפות</p>
+          </div>
+        </div>
+        <div id="wtGardenTabs" class="wt-garden-tabs" role="tablist" aria-label="בחירת גן"></div>
+        <div class="wt-toolbar">
+          <div class="wt-week-nav">
+            <button type="button" class="wt-nav-btn" id="wtPrevWeekBtn">שבוע קודם</button>
+            <button type="button" class="wt-nav-btn wt-current-btn" id="wtCurrentWeekBtn">השבוע הנוכחי</button>
+            <button type="button" class="wt-nav-btn" id="wtNextWeekBtn">שבוע הבא</button>
+          </div>
+          <div class="wt-week-range" id="wtWeekRange"></div>
+        </div>
+        <div id="wtGardenMeta" class="wt-garden-meta"></div>
+        <div class="wt-legend" aria-label="מקרא תבנית שבועית">
+          <span class="wt-legend-item"><span class="wt-legend-swatch regular"></span>סייעת קבועה</span>
+          <span class="wt-legend-item"><span class="wt-legend-swatch sub"></span>סייעת מחליפה (כולל שעות)</span>
+          <span class="wt-legend-item"><span class="wt-legend-swatch pending"></span>ממתינה למחליפה</span>
+          <span class="wt-legend-item"><span class="wt-legend-swatch friday"></span>יום שישי ללא משמרת במאגר</span>
+        </div>
+        <div id="wtWeeklyGrid" class="wt-grid"></div>
+      </section>
+
       <!-- VIEW 5: הגדרות -->
       <section id="viewSettings" style="display:none;">
         <div class="page-intro">
@@ -2365,6 +2637,8 @@ let GARDENS = __INITIAL_GARDENS_JSON__;
 let SUBSTITUTES = __INITIAL_SUBSTITUTES_JSON__;
 let CURRENT_STATE = { gardens: GARDENS, substitutes: SUBSTITUTES, absences: [], outreach_threads: [], notifications: [] };
 let activeView = 'dashboard';
+let selectedTemplateGarden = '';
+let templateWeekOffset = 0;
 let searchQuery = '';
 let lastStateSignature = '';
 let toastTimer = null;
@@ -2587,6 +2861,7 @@ function switchView(viewName) {
     live: 'viewLive',
     roster: 'viewRoster',
     calendar: 'viewCalendar',
+    'weekly-template': 'viewWeeklyTemplate',
     settings: 'viewSettings'
   };
   Object.keys(views).forEach(k => {
@@ -3772,6 +4047,256 @@ function renderWeeklyCalendar(data) {
   });
 }
 
+const TEMPLATE_DAYS_SUN_FRI = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'];
+
+function wtPad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function wtFormatIsoLocal(dt) {
+  return dt.getFullYear() + '-' + wtPad2(dt.getMonth() + 1) + '-' + wtPad2(dt.getDate());
+}
+
+function wtFormatShortIl(dt) {
+  return wtPad2(dt.getDate()) + '.' + wtPad2(dt.getMonth() + 1);
+}
+
+function wtFormatFullIl(dt) {
+  return wtPad2(dt.getDate()) + '.' + wtPad2(dt.getMonth() + 1) + '.' + dt.getFullYear();
+}
+
+function wtFormatHoursLtr(hoursStr) {
+  return String(hoursStr || '').trim().replace(/\s*-\s*/g, '–');
+}
+
+function wtNormalizeHoursKey(hoursStr) {
+  return String(hoursStr || '').replace(/\s+/g, '').replace(/[–—]/g, '-');
+}
+
+function wtGetWeekStartSunday(offsetWeeks) {
+  const now = new Date();
+  const sun = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  sun.setDate(sun.getDate() - sun.getDay() + (Number(offsetWeeks || 0) * 7));
+  return sun;
+}
+
+function wtExtractStaff(garden) {
+  const staff = Array.isArray(garden && garden.staff_members) ? garden.staff_members : [];
+  const assistantRaw = staff.find(s => String(s).includes('סייעת')) || '';
+  const teacherRaw = staff.find(s => String(s).includes('גננת')) || '';
+  const cleanName = txt => String(txt || '').replace(/\s*\([^)]*\)\s*/g, '').trim();
+  return {
+    assistantName: cleanName(assistantRaw) || 'לא הוגדרה סייעת קבועה',
+    teacherName: cleanName(teacherRaw) || 'לא הוגדרה גננת'
+  };
+}
+
+function shiftTemplateWeek(delta) {
+  templateWeekOffset += delta;
+  renderWeeklyTemplate(CURRENT_STATE);
+}
+
+function resetTemplateWeek() {
+  templateWeekOffset = 0;
+  renderWeeklyTemplate(CURRENT_STATE);
+}
+
+function renderWeeklyTemplate(data) {
+  const tabsEl = document.getElementById('wtGardenTabs');
+  const rangeEl = document.getElementById('wtWeekRange');
+  const metaEl = document.getElementById('wtGardenMeta');
+  const gridEl = document.getElementById('wtWeeklyGrid');
+  if (!tabsEl || !gridEl) return;
+
+  const safeData = data || {};
+  const gardens = Array.isArray(safeData.gardens) ? safeData.gardens : [];
+  const absences = Array.isArray(safeData.absences) ? safeData.absences : [];
+  const shifts = Array.isArray(safeData.shifts) ? safeData.shifts : [];
+
+  const sun = wtGetWeekStartSunday(templateWeekOffset);
+  const fri = new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + 5);
+  if (rangeEl) {
+    rangeEl.innerHTML = 'שבוע: <span dir="ltr">' + wtFormatFullIl(sun) + ' – ' + wtFormatFullIl(fri) + '</span>';
+  }
+
+  if (gardens.length === 0) {
+    tabsEl.innerHTML = '';
+    if (metaEl) metaEl.innerHTML = '';
+    gridEl.innerHTML = '<div class="wt-empty">לא נמצאו גנים במאגר להצגה.</div>';
+    return;
+  }
+
+  const gardenNames = gardens.map(g => String(g.garden_name || '').trim()).filter(Boolean);
+  if (!selectedTemplateGarden || gardenNames.indexOf(selectedTemplateGarden) === -1) {
+    selectedTemplateGarden = gardenNames[0];
+  }
+
+  tabsEl.innerHTML = '';
+  gardens.forEach(g => {
+    const gName = String(g.garden_name || '').trim();
+    if (!gName) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wt-garden-tab' + (gName === selectedTemplateGarden ? ' active' : '');
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', gName === selectedTemplateGarden ? 'true' : 'false');
+    btn.textContent = gName;
+    btn.addEventListener('click', () => {
+      selectedTemplateGarden = gName;
+      renderWeeklyTemplate(CURRENT_STATE);
+    });
+    tabsEl.appendChild(btn);
+  });
+
+  const activeGarden = gardens.find(g => String(g.garden_name || '').trim() === selectedTemplateGarden) || gardens[0];
+  const staff = wtExtractStaff(activeGarden);
+  const defaultHours = (activeGarden.default_start && activeGarden.default_end)
+    ? (activeGarden.default_start + '-' + activeGarden.default_end)
+    : '08:00-14:00';
+
+  if (metaEl) {
+    const parts = [
+      '<span><strong>גננת:</strong> ' + escapeHtml(staff.teacherName) + '</span>',
+      '<span><strong>סייעת קבועה:</strong> ' + escapeHtml(staff.assistantName) + '</span>',
+      '<span><strong>שעות פעילות רגילות (א\'–ה\'):</strong> <span dir="ltr">' + escapeHtml(wtFormatHoursLtr(defaultHours)) + '</span></span>'
+    ];
+    if (activeGarden.address) {
+      parts.push('<span><strong>כתובת:</strong> ' + escapeHtml(activeGarden.address) + '</span>');
+    }
+    metaEl.innerHTML = parts.join('');
+  }
+
+  const todayIso = wtFormatIsoLocal(new Date());
+  const colsHtml = [];
+
+  for (let idx = 0; idx < 6; idx++) {
+    const dayDate = new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + idx);
+    const iso = wtFormatIsoLocal(dayDate);
+    const isToday = (iso === todayIso);
+    const isFriday = (idx === 5);
+
+    const dayAbsences = absences.filter(a =>
+      String(a.garden_name || '').trim() === selectedTemplateGarden &&
+      String(a.date || '').trim() === iso
+    );
+    const dayShifts = shifts.filter(s =>
+      String(s.garden_name || '').trim() === selectedTemplateGarden &&
+      String(s.shift_date || '').trim() === iso
+    );
+
+    const entries = [];
+    const coveredHours = new Set();
+
+    dayAbsences.forEach(a => {
+      const hours = a.shift_hours || ((a.start_time && a.end_time) ? (a.start_time + '-' + a.end_time) : '');
+      const hKey = wtNormalizeHoursKey(hours);
+      if (hKey) coveredHours.add(hKey);
+      const absentName = String(a.absent_staff_member || '').trim();
+      entries.push({
+        status: String(a.status || '').toUpperCase(),
+        assignedName: String(a.assigned_candidate_name || '').trim(),
+        hours: hours,
+        absentName: absentName,
+        isTeacherAbsent: absentName.includes('גננת'),
+        ticketCode: String(a.ticket_code || '').trim(),
+        arrivalTime: String(a.arrival_time || '').trim()
+      });
+    });
+
+    dayShifts.forEach(s => {
+      const hours = String(s.shift_hours || '').trim();
+      const hKey = wtNormalizeHoursKey(hours);
+      if (hKey && coveredHours.has(hKey)) return;
+      entries.push({
+        status: String(s.status || '').toUpperCase(),
+        assignedName: String(s.assigned_candidate || '').trim(),
+        hours: hours,
+        absentName: '',
+        isTeacherAbsent: false,
+        ticketCode: '',
+        arrivalTime: String(s.arrival_time || '').trim()
+      });
+    });
+
+    let bodyHtml = '';
+    if (entries.length === 0) {
+      if (isFriday) {
+        bodyHtml =
+          '<div class="wt-cell wt-cell-friday">' +
+            '<span class="wt-cell-badge">ללא משמרת בשישי</span>' +
+            '<div class="wt-staff-name">' + escapeHtml(staff.assistantName) + '</div>' +
+            '<div class="wt-cell-detail">אין משמרת רשומה במאגר ליום זה</div>' +
+          '</div>';
+      } else {
+        bodyHtml =
+          '<div class="wt-cell wt-cell-regular">' +
+            '<span class="wt-cell-badge">סייעת קבועה</span>' +
+            '<div class="wt-staff-name">' + escapeHtml(staff.assistantName) + '</div>' +
+            '<div class="wt-cell-detail">שעות: <span class="wt-hours" dir="ltr">' + escapeHtml(wtFormatHoursLtr(defaultHours)) + '</span></div>' +
+          '</div>';
+      }
+    } else {
+      bodyHtml = entries.map(entry => {
+        const isFilled = Boolean(entry.assignedName) || entry.status === 'FILLED' || entry.status === 'ASSIGNED';
+        const cellClass = isFilled ? 'wt-cell-sub' : 'wt-cell-pending';
+        let badge = '';
+        if (entry.isTeacherAbsent) {
+          badge = isFilled ? 'החלפת גננת' : 'היעדרות גננת';
+        } else {
+          badge = isFilled ? 'סייעת מחליפה' : 'ממתינה למחליפה';
+        }
+        const headline = isFilled ? (entry.assignedName || 'שובצה מחליפה') : 'טרם שובצה מחליפה';
+        const lines = [];
+        if (entry.hours) {
+          lines.push('<div class="wt-cell-detail">' + (isFilled ? 'שעות החלפה: ' : 'שעות נדרשות: ') + '<span class="wt-hours" dir="ltr">' + escapeHtml(wtFormatHoursLtr(entry.hours)) + '</span></div>');
+        }
+        if (entry.absentName) {
+          lines.push('<div class="wt-cell-detail">נעדרת: ' + escapeHtml(entry.absentName) + '</div>');
+        }
+        if (entry.ticketCode) {
+          lines.push('<div class="wt-cell-detail">קריאה: <span dir="ltr">' + escapeHtml(entry.ticketCode) + '</span></div>');
+        }
+        if (entry.arrivalTime) {
+          lines.push('<div class="wt-cell-detail">שעת הגעה: <span dir="ltr">' + escapeHtml(entry.arrivalTime) + '</span></div>');
+        }
+        const alertHtml = entry.isTeacherAbsent
+          ? '<div class="wt-teacher-alert">⚠️ מציאת סייעת מחליפה מותנית באישור רשמי מהפיקוח.</div>'
+          : '';
+
+        return (
+          '<div class="wt-cell ' + cellClass + '">' +
+            '<span class="wt-cell-badge">' + escapeHtml(badge) + '</span>' +
+            '<div class="wt-staff-name">' + escapeHtml(headline) + '</div>' +
+            lines.join('') +
+            alertHtml +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    colsHtml.push(
+      '<div class="wt-day-col' + (isToday ? ' is-today' : '') + '">' +
+        '<div class="wt-day-header">' +
+          '<span class="wt-day-name">' + TEMPLATE_DAYS_SUN_FRI[idx] + (isToday ? '<span class="wt-today-badge">היום</span>' : '') + '</span>' +
+          '<span class="wt-day-date" dir="ltr">' + wtFormatShortIl(dayDate) + '</span>' +
+        '</div>' +
+        bodyHtml +
+      '</div>'
+    );
+  }
+
+  gridEl.innerHTML = colsHtml.join('');
+}
+
+(function bindWeeklyTemplateControls() {
+  const prevBtn = document.getElementById('wtPrevWeekBtn');
+  const currentBtn = document.getElementById('wtCurrentWeekBtn');
+  const nextBtn = document.getElementById('wtNextWeekBtn');
+  if (prevBtn) prevBtn.addEventListener('click', () => shiftTemplateWeek(-1));
+  if (currentBtn) currentBtn.addEventListener('click', () => resetTemplateWeek());
+  if (nextBtn) nextBtn.addEventListener('click', () => shiftTemplateWeek(1));
+})();
+
 function renderAllViews(data, opts) {
   const options = opts || {};
   const absences = data.absences || [];
@@ -3784,6 +4309,7 @@ function renderAllViews(data, opts) {
   renderLiveUpdates(data);
   renderWeeklyCoverageChart(subs);
   renderWeeklyCalendar(data);
+  renderWeeklyTemplate(data);
   renderLiveFilterBar(absences, allThreads);
 
   const filteredDashboard = absences.filter(a => matchesAbsenceSearch(a, searchQuery));
@@ -3985,6 +4511,7 @@ class CoordinatorAppHandler(BaseHTTPRequestHandler):
                     "gardens": _get_gardens_catalog(),
                     "substitutes": store.list_substitutes(),
                     "absences": store.list_absence_requests(),
+                    "shifts": store.list_shifts(),
                     "outreach_threads": store.list_outreach_threads(),
                     "notifications": store.list_notifications(),
                 }
