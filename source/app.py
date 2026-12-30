@@ -13,12 +13,13 @@ Features:
    submits a partial-availability offer (late arrival / early leave).
 """
 
+import datetime
 import html as _html
 import json
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from source.data_store import (
     DEFAULT_GARDEN_HOURS,
@@ -1262,6 +1263,124 @@ APP_HTML_TEMPLATE = r"""<!DOCTYPE html>
     cursor: pointer;
   }
   .btn-reject-partial:hover { background: #FFF5F5; }
+
+  /* Open Coordinator Escalation Inbox Card */
+  .escalation-card {
+    margin-top: 12px;
+    padding: 14px 16px;
+    background: linear-gradient(135deg, #F6FBFA 0%, #FFFFFF 100%);
+    border: 1px solid rgba(20, 154, 131, 0.24);
+    border-right: 4px solid var(--primary);
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .escalation-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .escalation-head-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .escalation-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--primary-dark);
+  }
+  .escalation-ticket-pill {
+    font-size: 11px;
+    font-weight: 700;
+    direction: ltr;
+    unicode-bidi: isolate;
+    color: #9C6509;
+    background: var(--amber-soft);
+    border: 1px solid rgba(246, 183, 76, 0.38);
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+  }
+  .escalation-question {
+    font-size: 13px;
+    color: var(--text);
+    background: #FFFFFF;
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 8px 11px;
+    line-height: 1.45;
+  }
+  .escalation-question-label {
+    font-weight: 700;
+    color: var(--text-soft);
+    margin-left: 4px;
+  }
+  .escalation-reply-area {
+    width: 100%;
+    min-height: 62px;
+    resize: vertical;
+    direction: rtl;
+    padding: 9px 12px;
+    border-radius: 11px;
+    border: 1px solid rgba(27, 39, 51, 0.14);
+    background: #FFFFFF;
+    color: var(--text);
+    font-size: 13.5px;
+    line-height: 1.45;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .escalation-reply-area:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(20, 154, 131, 0.12);
+  }
+  .escalation-preview {
+    font-size: 12px;
+    color: var(--text-soft);
+    background: #F4F9F8;
+    border: 1px dashed rgba(20, 154, 131, 0.28);
+    border-radius: 9px;
+    padding: 7px 10px;
+    line-height: 1.42;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .escalation-preview-label {
+    font-weight: 700;
+    color: var(--primary-dark);
+    margin-left: 4px;
+  }
+  .escalation-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .btn-send-escalation {
+    background: linear-gradient(135deg, #149A83 0%, #17AC93 100%);
+    color: #FFFFFF;
+    border: none;
+    padding: 8px 16px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 5px 14px rgba(20, 154, 131, 0.24);
+    transition: background 0.15s ease, opacity 0.15s ease, transform 0.12s ease;
+  }
+  .btn-send-escalation:hover:not(:disabled) {
+    background: var(--primary-dark);
+    transform: translateY(-1px);
+  }
+  .btn-send-escalation:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
 
   /* ================= Live Updates Timeline ================= */
   .timeline {
@@ -2635,7 +2754,7 @@ const SUBSTITUTE_PORTAL_URL = '__SUBSTITUTE_PORTAL_PATH__';
 const SCORING_WEIGHTS = __SCORING_WEIGHTS_JSON__;
 let GARDENS = __INITIAL_GARDENS_JSON__;
 let SUBSTITUTES = __INITIAL_SUBSTITUTES_JSON__;
-let CURRENT_STATE = { gardens: GARDENS, substitutes: SUBSTITUTES, absences: [], outreach_threads: [], notifications: [] };
+let CURRENT_STATE = { gardens: GARDENS, substitutes: SUBSTITUTES, absences: [], outreach_threads: [], notifications: [], escalations: [] };
 let activeView = 'dashboard';
 let selectedTemplateGarden = '';
 let templateWeekOffset = 0;
@@ -2645,6 +2764,8 @@ let toastTimer = null;
 let liveUpdatesExpanded = false;
 let liveFilter = 'all';
 const expandedRankedCards = new Set();
+const coordinatorReplyDrafts = new Map();
+const sendingEscalations = new Set();
 let highlightedCalendarSub = '';
 let rosterDayFilter = '';
 let rosterCertFilter = '';
@@ -2802,8 +2923,45 @@ function toggleScoreInfoPopover(triggerBtn) {
   activeScoreInfoTrigger = triggerBtn;
 }
 
-function absenceNeedsDecision(absence, allThreads) {
+function isEscalationOpen(esc) {
+  if (!esc) return false;
+  const st = String(esc.status || 'OPEN').toUpperCase();
+  return st === 'OPEN' || st === 'PENDING' || st === 'ESCALATED' || st === 'UNRESOLVED';
+}
+
+function escalationMatchesAbsence(esc, absence, allThreads) {
+  if (!esc || !absence) return false;
+  if (esc.absence_code && esc.absence_code === absence.ticket_code) return true;
+  if (esc.thread_id) {
+    const linked = (allThreads || []).find(t => t.thread_id === esc.thread_id);
+    if (linked && linked.absence_code === absence.ticket_code) return true;
+  }
+  return (
+    String(esc.garden_name || '').trim() === String(absence.garden_name || '').trim() &&
+    String(esc.shift_date || '').trim() === String(absence.date || '').trim()
+  );
+}
+
+function formatCoordinatorReplyPreview(candidateName, rawReply) {
+  const clean = String(rawReply || '').trim();
+  if (clean.startsWith('היי') || clean.startsWith('לגבי שאלתך')) {
+    return clean;
+  }
+  const parts = String(candidateName || '').trim().split(/\s+/).filter(Boolean);
+  const firstName = parts.length > 0 ? parts[0] : '';
+  const body = clean || '...';
+  if (firstName) {
+    return 'היי ' + firstName + ', לגבי שאלתך — הרכזת ענתה:\n' + body;
+  }
+  return 'לגבי שאלתך — הרכזת ענתה:\n' + body;
+}
+
+function absenceNeedsDecision(absence, allThreads, allEscalations) {
   if (!absence || absence.status === 'FILLED') return false;
+  const hasOpenEsc = (allEscalations || []).some(esc =>
+    isEscalationOpen(esc) && escalationMatchesAbsence(esc, absence, allThreads)
+  );
+  if (hasOpenEsc) return true;
   return (allThreads || []).some(t =>
     t.absence_code === absence.ticket_code &&
     (t.status === 'PARTIAL_OFFER' || t.status === 'ESCALATED')
@@ -3302,6 +3460,54 @@ async function rejectPartialOffer(threadId) {
   await refreshApp(true);
 }
 
+async function sendEscalationReply(ticketId, candidateName) {
+  if (!ticketId || sendingEscalations.has(ticketId)) return;
+  const draftRaw = coordinatorReplyDrafts.has(ticketId)
+    ? coordinatorReplyDrafts.get(ticketId)
+    : '';
+  const replyText = String(draftRaw || '').trim();
+  if (!replyText) {
+    showToast('יש לכתוב תשובה לפני השליחה');
+    const ta = document.querySelector('[data-esc-textarea="' + ticketId.replace(/"/g, '') + '"]');
+    if (ta) ta.focus();
+    return;
+  }
+
+  sendingEscalations.add(ticketId);
+  document.querySelectorAll('[data-esc-send="' + ticketId.replace(/"/g, '') + '"]').forEach(b => {
+    b.disabled = true;
+    b.textContent = 'שולח...';
+  });
+
+  try {
+    const res = await fetch('/api/escalations/reply', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        ticket_id: ticketId,
+        reply_text: replyText
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      showToast(data.error || ('שגיאה בשליחת התשובה (' + res.status + ')'));
+      return;
+    }
+    coordinatorReplyDrafts.delete(ticketId);
+    const firstName = String(candidateName || '').trim().split(/\s+/)[0] || '';
+    showToast('התשובה נשלחה' + (firstName ? (' ל' + firstName) : '') + ' דרך שיבוצית');
+    await refreshApp(true);
+  } catch (_) {
+    showToast('שגיאת רשת בשליחת התשובה. נסי שוב.');
+  } finally {
+    sendingEscalations.delete(ticketId);
+    document.querySelectorAll('[data-esc-send="' + ticketId.replace(/"/g, '') + '"]').forEach(b => {
+      b.disabled = false;
+      b.textContent = 'שלח דרך שיבוצית';
+    });
+  }
+}
+
 async function saveSubDays(subId) {
   const checkedDays = Array.from(
     document.querySelectorAll('input[name="subDay-' + subId + '"]:checked')
@@ -3386,7 +3592,7 @@ function renderKpis(data) {
   if (rosterNavBadge) rosterNavBadge.textContent = subs.length;
 }
 
-function renderAbsenceCardHtml(a, allThreads, containerId) {
+function renderAbsenceCardHtml(a, allThreads, allEscalations, containerId) {
   const threads = allThreads.filter(t => t.absence_code === a.ticket_code);
   const threadByName = {};
   threads.forEach(t => { threadByName[t.candidate_name] = t; });
@@ -3516,8 +3722,45 @@ function renderAbsenceCardHtml(a, allThreads, containerId) {
     }
   }
 
+  let escalationsHtml = '';
   let decisionsHtml = '';
   if (a.status !== 'FILLED') {
+    const openEscalations = (allEscalations || []).filter(esc =>
+      isEscalationOpen(esc) && escalationMatchesAbsence(esc, a, allThreads)
+    );
+    escalationsHtml = openEscalations.map(esc => {
+      const escId = String(esc.ticket_id || '');
+      const candName = String(esc.candidate_name || '');
+      const draftVal = coordinatorReplyDrafts.has(escId) ? coordinatorReplyDrafts.get(escId) : '';
+      const previewText = formatCoordinatorReplyPreview(candName, draftVal);
+      const isSending = sendingEscalations.has(escId);
+      const reasonText = esc.question || '';
+      return (
+        '<div class="escalation-card" data-esc-card="' + escapeHtml(escId) + '">' +
+          '<div class="escalation-head">' +
+            '<div class="escalation-head-main">' +
+              '<span class="escalation-title">פנייה פתוחה לרכזת · ' + escapeHtml(candName) + '</span>' +
+              '<span class="escalation-ticket-pill">' + escapeHtml(escId) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="escalation-question">' +
+            '<span class="escalation-question-label">שאלה / סיבה:</span>' +
+            escapeHtml(reasonText) +
+          '</div>' +
+          '<textarea class="escalation-reply-area" rows="2" placeholder="כתבי תשובה לסייעת..." data-esc-textarea="' + escapeHtml(escId) + '" data-esc-candidate="' + escapeHtml(candName) + '">' + escapeHtml(draftVal) + '</textarea>' +
+          '<div class="escalation-preview">' +
+            '<span class="escalation-preview-label">תצוגה מקדימה לשיבוצית:</span>' +
+            '<span data-esc-preview="' + escapeHtml(escId) + '">' + escapeHtml(previewText) + '</span>' +
+          '</div>' +
+          '<div class="escalation-actions">' +
+            '<button type="button" class="btn-send-escalation" data-esc-send="' + escapeHtml(escId) + '" data-esc-candidate="' + escapeHtml(candName) + '"' + (isSending ? ' disabled' : '') + '>' +
+              (isSending ? 'שולח...' : 'שלח דרך שיבוצית') +
+            '</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
     const pendingDecisions = threads.filter(t => t.status === 'PARTIAL_OFFER' || t.status === 'ESCALATED');
     decisionsHtml = pendingDecisions.map(t => {
       const candMsgs = (t.messages || []).filter(m => m.sender === 'candidate');
@@ -3567,15 +3810,41 @@ function renderAbsenceCardHtml(a, allThreads, containerId) {
         '<span>' + aiBannerText + '</span>' +
       '</div>' +
       rankedHtml +
+      escalationsHtml +
       decisionsHtml +
       excludedHtml +
     '</article>'
   );
 }
 
-function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptySub) {
+function captureFocusedEscTextarea(container) {
+  const active = document.activeElement;
+  if (!active || !container || !container.contains(active)) return null;
+  if (!active.matches || !active.matches('[data-esc-textarea]')) return null;
+  return {
+    ticketId: active.getAttribute('data-esc-textarea') || '',
+    selectionStart: active.selectionStart,
+    selectionEnd: active.selectionEnd
+  };
+}
+
+function restoreFocusedEscTextarea(container, saved) {
+  if (!saved || !saved.ticketId || !container) return;
+  const selector = '[data-esc-textarea="' + saved.ticketId.replace(/"/g, '') + '"]';
+  const nextTa = container.querySelector(selector);
+  if (!nextTa) return;
+  nextTa.focus();
+  try {
+    if (typeof saved.selectionStart === 'number' && typeof saved.selectionEnd === 'number') {
+      nextTa.setSelectionRange(saved.selectionStart, saved.selectionEnd);
+    }
+  } catch (_) {}
+}
+
+function renderAbsenceList(containerId, absences, allThreads, allEscalations, emptyTitle, emptySub) {
   const container = document.getElementById(containerId);
   if (!container) return;
+  const savedFocus = captureFocusedEscTextarea(container);
   if (absences.length === 0) {
     container.innerHTML =
       '<div class="empty-state">' +
@@ -3584,7 +3853,7 @@ function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptyS
       '</div>';
     return;
   }
-  container.innerHTML = absences.map(a => renderAbsenceCardHtml(a, allThreads, containerId)).join('');
+  container.innerHTML = absences.map(a => renderAbsenceCardHtml(a, allThreads, allEscalations, containerId)).join('');
   container.querySelectorAll('.chat-launch-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       openSubstituteChat(
@@ -3600,6 +3869,25 @@ function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptyS
   });
   container.querySelectorAll('.btn-reject-partial').forEach(btn => {
     btn.addEventListener('click', () => rejectPartialOffer(btn.getAttribute('data-tid') || ''));
+  });
+  container.querySelectorAll('[data-esc-textarea]').forEach(ta => {
+    ta.addEventListener('input', () => {
+      const escId = ta.getAttribute('data-esc-textarea') || '';
+      const candName = ta.getAttribute('data-esc-candidate') || '';
+      coordinatorReplyDrafts.set(escId, ta.value);
+      const previewText = formatCoordinatorReplyPreview(candName, ta.value);
+      document.querySelectorAll('[data-esc-preview="' + escId.replace(/"/g, '') + '"]').forEach(el => {
+        el.textContent = previewText;
+      });
+    });
+  });
+  container.querySelectorAll('[data-esc-send]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sendEscalationReply(
+        btn.getAttribute('data-esc-send') || '',
+        btn.getAttribute('data-esc-candidate') || ''
+      );
+    });
   });
   container.querySelectorAll('.score-info-btn').forEach(btn => {
     btn.addEventListener('click', (evt) => {
@@ -3619,15 +3907,16 @@ function renderAbsenceList(containerId, absences, allThreads, emptyTitle, emptyS
       renderAllViews(CURRENT_STATE, { preserveRosterInputs: true });
     });
   });
+  restoreFocusedEscTextarea(container, savedFocus);
 }
 
-function renderLiveFilterBar(absences, allThreads) {
+function renderLiveFilterBar(absences, allThreads, allEscalations) {
   const bar = document.getElementById('liveFilterBar');
   if (!bar) return;
   const searched = absences.filter(a => matchesAbsenceSearch(a, searchQuery));
   const activeAll = searched.filter(a => a.status === 'OPEN' || a.status === 'IN_PROGRESS');
-  const decisionList = activeAll.filter(a => absenceNeedsDecision(a, allThreads));
-  const awaitingList = activeAll.filter(a => !absenceNeedsDecision(a, allThreads));
+  const decisionList = activeAll.filter(a => absenceNeedsDecision(a, allThreads, allEscalations));
+  const awaitingList = activeAll.filter(a => !absenceNeedsDecision(a, allThreads, allEscalations));
   const filledList = searched.filter(a => a.status === 'FILLED');
 
   const chips = [
@@ -3664,6 +3953,22 @@ function renderLiveUpdates(data) {
       dot: 'teal',
       title: 'שיבוץ נסגר · ' + (n.garden_name || '') + (n.candidate_name ? ' · ' + n.candidate_name : '')
     });
+  });
+
+  (data.escalations || []).forEach(esc => {
+    if (esc.resolved_at) {
+      events.push({
+        ts: esc.resolved_at,
+        dot: 'teal',
+        title: 'תשובת רכזת נשלחה · ' + (esc.garden_name || '') + (esc.candidate_name ? ' · ' + esc.candidate_name : '')
+      });
+    } else if (isEscalationOpen(esc)) {
+      events.push({
+        ts: esc.created_at || '',
+        dot: 'coral',
+        title: 'פנייה פתוחה לרכזת · ' + (esc.garden_name || '') + (esc.candidate_name ? ' · ' + esc.candidate_name : '')
+      });
+    }
   });
 
   (data.outreach_threads || []).forEach(t => {
@@ -3949,6 +4254,7 @@ function renderWeeklyCalendar(data) {
   const subs = data.substitutes || [];
   const absences = data.absences || [];
   const allThreads = data.outreach_threads || [];
+  const allEscalations = data.escalations || [];
 
   // Browser local date (avoid UTC date shift)
   const now = new Date();
@@ -3973,7 +4279,7 @@ function renderWeeklyCalendar(data) {
 
     const shiftsHtml = dayAbsences.length > 0
       ? dayAbsences.map(a => {
-          const needsDec = absenceNeedsDecision(a, allThreads);
+          const needsDec = absenceNeedsDecision(a, allThreads, allEscalations);
           let cls = 'cal-shift-card';
           if (a.status === 'FILLED') cls += ' filled';
           else if (needsDec) cls += ' decision';
@@ -4301,6 +4607,7 @@ function renderAllViews(data, opts) {
   const options = opts || {};
   const absences = data.absences || [];
   const allThreads = data.outreach_threads || [];
+  const allEscalations = data.escalations || [];
   const notifs = data.notifications || [];
   const subs = data.substitutes || [];
 
@@ -4310,13 +4617,14 @@ function renderAllViews(data, opts) {
   renderWeeklyCoverageChart(subs);
   renderWeeklyCalendar(data);
   renderWeeklyTemplate(data);
-  renderLiveFilterBar(absences, allThreads);
+  renderLiveFilterBar(absences, allThreads, allEscalations);
 
   const filteredDashboard = absences.filter(a => matchesAbsenceSearch(a, searchQuery));
   renderAbsenceList(
     'callsContainer',
     filteredDashboard,
     allThreads,
+    allEscalations,
     searchQuery ? 'לא נמצאו קריאות התואמות לחיפוש' : 'אין קריאות היעדרות פתוחות כרגע',
     searchQuery ? 'נסי לנקות את החיפוש או להקליד שם גן, סייעת או קוד קריאה אחר' : 'לחצי על "+ דיווח היעדרות" למעלה — המערכת תדרג אוטומטית ותפנה ל-3 המובילות'
   );
@@ -4328,9 +4636,9 @@ function renderAllViews(data, opts) {
   } else {
     const activeOnes = searchedAbsences.filter(a => a.status === 'OPEN' || a.status === 'IN_PROGRESS');
     if (liveFilter === 'decision') {
-      liveFiltered = activeOnes.filter(a => absenceNeedsDecision(a, allThreads));
+      liveFiltered = activeOnes.filter(a => absenceNeedsDecision(a, allThreads, allEscalations));
     } else if (liveFilter === 'awaiting') {
-      liveFiltered = activeOnes.filter(a => !absenceNeedsDecision(a, allThreads));
+      liveFiltered = activeOnes.filter(a => !absenceNeedsDecision(a, allThreads, allEscalations));
     } else {
       liveFiltered = activeOnes;
     }
@@ -4339,6 +4647,7 @@ function renderAllViews(data, opts) {
     'liveCallsContainer',
     liveFiltered,
     allThreads,
+    allEscalations,
     searchQuery ? 'אין קריאות התואמות לחיפוש' : 'אין קריאות בקטגוריה זו כרגע',
     'ניתן לעבור לסינון אחר או לפתוח קריאה חדשה'
   );
@@ -4355,6 +4664,7 @@ function computeStateSignature(data) {
   return JSON.stringify({
     a: (data.absences || []).map(x => [x.ticket_code, x.status, x.assigned_candidate_name, x.arrival_time, (x.ranked_candidates || []).length]),
     t: (data.outreach_threads || []).map(x => [x.thread_id, x.status, x.arrival_time, (x.messages || []).length]),
+    e: (data.escalations || []).map(x => [x.ticket_id, x.status, x.resolved_at || '']),
     n: (data.notifications || []).map(x => [x.notification_id, x.is_read]),
     s: (data.substitutes || []).map(x => [x.substitute_id, (x.available_days || []).join(',')])
   });
@@ -4468,6 +4778,129 @@ def _build_app_html() -> str:
     )
 
 
+def _format_coordinator_reply_message(candidate_name: str, reply_text: str) -> str:
+    """Format coordinator reply naturally in Hebrew without duplicating greetings or exposing ticket IDs."""
+    clean_reply = (reply_text or "").strip()
+    if clean_reply.startswith("היי") or clean_reply.startswith("לגבי שאלתך"):
+        return clean_reply
+    parts = (candidate_name or "").strip().split()
+    first_name = parts[0] if parts else ""
+    if first_name:
+        return f"היי {first_name}, לגבי שאלתך — הרכזת ענתה:\n{clean_reply}"
+    return f"לגבי שאלתך — הרכזת ענתה:\n{clean_reply}"
+
+
+def _find_matching_thread_for_escalation(
+    store: LiveDataStore,
+    escalation: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Locate the outreach thread corresponding to an escalation record."""
+    explicit_tid = str(escalation.get("thread_id") or "").strip()
+    if explicit_tid:
+        found = store.get_outreach_thread(explicit_tid)
+        if found is not None:
+            return found
+
+    cand_name = str(escalation.get("candidate_name") or "").strip()
+    garden_name = store.resolve_garden_name(str(escalation.get("garden_name") or ""))
+    shift_date = str(escalation.get("shift_date") or "").strip()
+    explicit_abs = str(escalation.get("absence_code") or "").strip()
+
+    candidates: List[Dict[str, Any]] = []
+    for thread in store.list_outreach_threads():
+        if (
+            str(thread.get("candidate_name") or "").strip() == cand_name
+            and store.resolve_garden_name(str(thread.get("garden_name") or "")) == garden_name
+            and str(thread.get("shift_date") or "").strip() == shift_date
+        ):
+            candidates.append(thread)
+
+    if not candidates:
+        return None
+    if explicit_abs:
+        exact_abs = [t for t in candidates if t.get("absence_code") == explicit_abs]
+        if exact_abs:
+            candidates = exact_abs
+    active_statuses = {"ESCALATED", "PENDING", "QUESTION_ANSWERED", "SENT", "PARTIAL_OFFER"}
+    active_candidates = [t for t in candidates if t.get("status") in active_statuses]
+    pool = active_candidates if active_candidates else candidates
+    pool.sort(key=lambda x: str(x.get("updated_at") or x.get("created_at") or ""), reverse=True)
+    return pool[0]
+
+
+def _reply_to_escalation_by_coordinator(
+    ticket_id: str,
+    reply_text: str,
+) -> Dict[str, Any]:
+    """Validate, send coordinator reply into substitute thread, and resolve escalation ticket."""
+    clean_ticket = (ticket_id or "").strip()
+    clean_reply = (reply_text or "").strip()
+    if not clean_ticket:
+        raise ValueError("חסר מזהה פנייה (ticket_id).")
+    if not clean_reply:
+        raise ValueError("יש להזין תוכן תשובה לסייעת.")
+
+    store = get_default_store()
+    store.reload_if_changed()
+
+    target_esc = next(
+        (e for e in store._escalations if str(e.get("ticket_id") or "").strip() == clean_ticket),
+        None,
+    )
+    if target_esc is None:
+        raise KeyError(f"הפנייה '{clean_ticket}' לא נמצאה במערכת.")
+
+    esc_status = str(target_esc.get("status") or "OPEN").upper()
+    if esc_status not in ("OPEN", "PENDING", "ESCALATED", "UNRESOLVED"):
+        raise ValueError("הפנייה כבר נענתה ונסגרה.")
+
+    matched_thread = _find_matching_thread_for_escalation(store, target_esc)
+    if matched_thread is None:
+        raise KeyError(f"לא נמצא שרשור שיחה מתאים עבור הפנייה '{clean_ticket}'.")
+
+    thread_id = str(matched_thread["thread_id"])
+    outgoing_msg = _format_coordinator_reply_message(
+        candidate_name=str(target_esc.get("candidate_name") or matched_thread.get("candidate_name") or ""),
+        reply_text=clean_reply,
+    )
+
+    current_status = str(matched_thread.get("status") or "").upper()
+    new_thread_status: Optional[str] = None
+    if current_status in ("SENT", "PENDING", "QUESTION_ANSWERED", "ESCALATED"):
+        new_thread_status = "QUESTION_ANSWERED"
+
+    updated_thread = store.append_outreach_message(
+        thread_id=thread_id,
+        sender="bot",
+        text=outgoing_msg,
+        new_status=new_thread_status,
+    )
+
+    now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+    esc_ref = next(
+        (e for e in store._escalations if str(e.get("ticket_id") or "").strip() == clean_ticket),
+        None,
+    )
+    resolved_esc: Dict[str, Any] = {}
+    if esc_ref is not None:
+        esc_ref["status"] = "RESOLVED"
+        esc_ref["coordinator_reply"] = clean_reply
+        esc_ref["resolved_at"] = now_iso
+        esc_ref["thread_id"] = thread_id
+        if matched_thread.get("absence_code"):
+            esc_ref["absence_code"] = matched_thread["absence_code"]
+        store._persist_if_configured()
+        resolved_esc = dict(esc_ref)
+
+    return {
+        "ok": True,
+        "escalation": resolved_esc,
+        "thread": updated_thread,
+        "outgoing_message": outgoing_msg,
+        "bot_reply": outgoing_msg,
+    }
+
+
 class CoordinatorAppHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -4514,6 +4947,7 @@ class CoordinatorAppHandler(BaseHTTPRequestHandler):
                     "shifts": store.list_shifts(),
                     "outreach_threads": store.list_outreach_threads(),
                     "notifications": store.list_notifications(),
+                    "escalations": store.list_escalations(),
                 }
             )
         else:
@@ -4557,11 +4991,26 @@ class CoordinatorAppHandler(BaseHTTPRequestHandler):
                     available_days=body.get("available_days", []),
                 )
                 self._send_json({"substitute": updated})
+            elif self.path == "/api/escalations/reply":
+                ticket_id = (
+                    body.get("ticket_id")
+                    or body.get("ticket_code")
+                    or body.get("escalation_id")
+                    or ""
+                )
+                result = _reply_to_escalation_by_coordinator(
+                    ticket_id=str(ticket_id),
+                    reply_text=str(body.get("reply_text") or ""),
+                )
+                self._send_json(result)
             elif self.path == "/api/notifications/read":
                 get_default_store().mark_notifications_read()
                 self._send_json({"ok": True})
             else:
                 self._send_json({"error": "Unknown endpoint"}, status=404)
+        except KeyError as exc:
+            err_msg = exc.args[0] if exc.args else str(exc)
+            self._send_json({"error": str(err_msg)}, status=404)
         except Exception as exc:
             self._send_json({"error": str(exc)}, status=400)
 

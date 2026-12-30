@@ -1017,6 +1017,10 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
           .replace(/'/g, "&#39;");
       }
 
+      function formatBotMessageHtml(value) {
+        return escapeHtml(value).replace(/\*\*([^\*\n]+?)\*\*/g, "<strong>$1</strong>");
+      }
+
       function getInitials(name) {
         const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
         if (parts.length >= 2) return parts[0][0] + parts[1][0];
@@ -1360,10 +1364,13 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
             ? '<div class="msg-meta">' + timeHtml + ticksHtml + '</div>'
             : "";
 
+          const bubbleHtml = isBot
+            ? formatBotMessageHtml(m.text || "")
+            : escapeHtml(m.text || "");
           return (
             dividerHtml +
             '<div class="msg-row ' + rowCls + '">' +
-              '<div class="msg-bubble">' + escapeHtml(m.text || "") + '</div>' +
+              '<div class="msg-bubble">' + bubbleHtml + '</div>' +
               metaHtml +
             '</div>'
           );
@@ -1373,7 +1380,8 @@ WHATSAPP_HTML = r"""<!DOCTYPE html>
         lastRenderedMessageCount = messages.length;
 
         const isClosed = currentThread.status === "CLOSED_FILLED";
-        qrEl.classList.toggle("hidden", isClosed);
+        const hideQuickReplies = isClosed || currentThread.status === "DECLINED";
+        qrEl.classList.toggle("hidden", hideQuickReplies);
         setComposerDisabled(
           isClosed || isSending,
           isClosed ? "השיחה נסגרה — המשמרת אוישה על ידי מחליפה אחרת" : "כתיבת הודעה..."

@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from http.server import HTTPServer
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -601,6 +602,219 @@ class TestSubstitutePortalPhase2(unittest.TestCase):
         self.assertTrue(
             any(m["sender"] == "candidate" and "חניה" in m["text"] for m in updated_thread["messages"])
         )
+
+
+class TestEscalationInboxPhase5(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._prev_store = ds.get_default_store()
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cls.store = ds.LiveDataStore(
+            json_path=os.path.join(cls._tmpdir.name, "phase5_state.json"),
+            auto_load=False,
+        )
+        ds.set_default_store(cls.store)
+        cls.server = HTTPServer(("127.0.0.1", 0), coord_app.CoordinatorAppHandler)
+        cls.port = cls.server.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+        ds.set_default_store(cls._prev_store)
+        cls._tmpdir.cleanup()
+
+    def _get_text(self, path):
+        with urlopen(f"{self.base_url}{path}", timeout=5) as resp:
+            return resp.status, resp.read().decode("utf-8")
+
+    def _post_json(self, path, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = Request(
+            f"{self.base_url}{path}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except HTTPError as err:
+            return err.code, json.loads(err.read().decode("utf-8"))
+
+    def test_phase5_ui_elements_and_no_inline_onclick(self):
+        status, html = self._get_text("/")
+        self.assertEqual(status, 200)
+        for marker in (
+            "coordinatorReplyDrafts",
+            "sendingEscalations",
+            "isEscalationOpen",
+            "escalationMatchesAbsence",
+            "formatCoordinatorReplyPreview",
+            "captureFocusedEscTextarea",
+            "restoreFocusedEscTextarea",
+            "פנייה פתוחה לרכזת",
+            "כתבי תשובה לסייעת...",
+            "שלח דרך שיבוצית",
+            "data-esc-textarea=",
+            "data-esc-send=",
+            "/api/escalations/reply",
+        ):
+            self.assertIn(marker, html)
+        self.assertNotIn("onclick=", html)
+        self.assertEqual(re.findall(r"__[A-Z_]+__", html), [])
+
+    def test_open_escalation_persists_in_state_after_followup_and_resolves_cleanly(self):
+        post_status, created = self._post_json(
+            "/api/absences",
+            {
+                "garden_name": "גן שקד",
+                "absent_staff_member": "דנה אברהם (סייעת קבועה)",
+                "shift_date": "2026-12-16",
+                "start_time": "08:00",
+                "end_time": "14:00",
+                "requirements": ["עזרה ראשונה"],
+                "notes": "בדיקת Phase 5",
+                "use_llm": False,
+            },
+        )
+        self.assertEqual(post_status, 200)
+        absence = created["absence"]
+        threads = created["outreach_threads"]
+        target_thread = threads[0]
+        tid = target_thread["thread_id"]
+        cand_name = target_thread["candidate_name"]
+        first_name = cand_name.split()[0]
+
+        # Substitute asks an unknown question -> creates OPEN escalation
+        esc_status, esc_res = self._post_json(
+            "/api/whatsapp/reply",
+            {
+                "thread_id": tid,
+                "reply_text": "מה בתכנית באותו יום בגן?",
+                "use_llm": False,
+            },
+        )
+        self.assertEqual(esc_status, 200)
+        self.assertEqual(esc_res["action"], "ESCALATED")
+
+        # Substitute follows up with a known question -> thread flips to QUESTION_ANSWERED
+        fu_status, fu_res = self._post_json(
+            "/api/whatsapp/reply",
+            {
+                "thread_id": tid,
+                "reply_text": "מה השכר?",
+                "use_llm": False,
+            },
+        )
+        self.assertEqual(fu_status, 200)
+        self.assertEqual(fu_res["action"], "QUESTION_ANSWERED")
+
+        # GET /api/state exposes the OPEN escalation alongside the QUESTION_ANSWERED thread
+        st_status, raw_state = self._get_text("/api/state")
+        self.assertEqual(st_status, 200)
+        state = json.loads(raw_state)
+        self.assertIn("escalations", state)
+        open_escs = [e for e in state["escalations"] if e.get("status") == "OPEN"]
+        self.assertEqual(len(open_escs), 1)
+        ticket_id = open_escs[0]["ticket_id"]
+        self.assertEqual(open_escs[0]["candidate_name"], cand_name)
+        self.assertEqual(open_escs[0]["garden_name"], absence["garden_name"])
+        self.assertEqual(open_escs[0]["shift_date"], absence["date"])
+        ref_thread = next(t for t in state["outreach_threads"] if t["thread_id"] == tid)
+        self.assertEqual(ref_thread["status"], "QUESTION_ANSWERED")
+
+        # Coordinator replies without greeting prefix
+        rep_status, rep_res = self._post_json(
+            "/api/escalations/reply",
+            {
+                "ticket_id": ticket_id,
+                "reply_text": "יש פעילות מוזיקה וחצר פתוחה בבוקר.",
+            },
+        )
+        self.assertEqual(rep_status, 200)
+        self.assertTrue(rep_res.get("ok"))
+        expected_msg = (
+            f"היי {first_name}, לגבי שאלתך — הרכזת ענתה:\n"
+            f"יש פעילות מוזיקה וחצר פתוחה בבוקר."
+        )
+        self.assertEqual(rep_res["outgoing_message"], expected_msg)
+        self.assertNotIn(ticket_id, rep_res["outgoing_message"])
+
+        # Verify persisted state: escalation resolved, thread still open, message appended with real timestamp
+        _, raw_state_after = self._get_text("/api/state")
+        state_after = json.loads(raw_state_after)
+        updated_esc = next(e for e in state_after["escalations"] if e["ticket_id"] == ticket_id)
+        self.assertEqual(updated_esc["status"], "RESOLVED")
+        self.assertTrue(updated_esc.get("resolved_at"))
+        updated_thread = next(t for t in state_after["outreach_threads"] if t["thread_id"] == tid)
+        self.assertEqual(updated_thread["status"], "QUESTION_ANSWERED")
+        last_msg = updated_thread["messages"][-1]
+        self.assertEqual(last_msg["sender"], "bot")
+        self.assertEqual(last_msg["text"], expected_msg)
+        self.assertNotIn(ticket_id, last_msg["text"])
+        self.assertRegex(last_msg["timestamp"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+
+        # Verify unrelated sibling threads were not changed
+        for other in threads[1:]:
+            other_after = next(
+                t for t in state_after["outreach_threads"] if t["thread_id"] == other["thread_id"]
+            )
+            self.assertEqual(other_after["status"], "SENT")
+
+    def test_greeting_prefix_not_duplicated_and_invalid_replies_return_400_404(self):
+        # Empty reply / missing ticket -> 400
+        s_empty, b_empty = self._post_json(
+            "/api/escalations/reply",
+            {"ticket_id": "ESC-9999", "reply_text": "   "},
+        )
+        self.assertEqual(s_empty, 400)
+        self.assertIn("error", b_empty)
+
+        s_no_tid, b_no_tid = self._post_json(
+            "/api/escalations/reply",
+            {"ticket_id": "", "reply_text": "שלום"},
+        )
+        self.assertEqual(s_no_tid, 400)
+        self.assertIn("error", b_no_tid)
+
+        # Non-existent ticket -> 404
+        s_missing, b_missing = self._post_json(
+            "/api/escalations/reply",
+            {"ticket_id": "ESC-9999", "reply_text": "תשובה כלשהי"},
+        )
+        self.assertEqual(s_missing, 404)
+        self.assertIn("error", b_missing)
+
+        # Greeting deduplication unit check
+        msg_hei = coord_app._format_coordinator_reply_message("חן כהן", "היי חן, הכל מסודר!")
+        self.assertEqual(msg_hei, "היי חן, הכל מסודר!")
+        msg_legabei = coord_app._format_coordinator_reply_message("חן כהן", "לגבי שאלתך, יש חצר.")
+        self.assertEqual(msg_legabei, "לגבי שאלתך, יש חצר.")
+
+    def test_whatsapp_portal_safe_markdown_and_declined_quick_replies(self):
+        status, html = self._get_text("/whatsapp")
+        self.assertEqual(status, 200)
+        self.assertIn("function formatBotMessageHtml(value)", html)
+        # Ensure escapeHtml runs BEFORE **bold** conversion
+        fn_match = re.search(
+            r"function formatBotMessageHtml\(value\)\s*\{([^}]+)\}",
+            html,
+        )
+        self.assertIsNotNone(fn_match)
+        fn_body = fn_match.group(1)
+        self.assertIn("escapeHtml(value)", fn_body)
+        self.assertLess(fn_body.index("escapeHtml(value)"), fn_body.index("<strong>"))
+
+        # Ensure quick replies are hidden for both CLOSED_FILLED and DECLINED
+        self.assertIn('currentThread.status === "DECLINED"', html)
+        self.assertIn("qrEl.classList.toggle(\"hidden\", hideQuickReplies)", html)
+        self.assertNotIn("onclick=", html)
+        self.assertEqual(re.findall(r"__[A-Z_]+__", html), [])
 
 
 if __name__ == "__main__":
